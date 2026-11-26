@@ -19,6 +19,18 @@ on other people's COPRs.
 | `xdg-desktop-portal-hyprland` | 1.5.0 | Screen sharing, screenshots and global shortcuts under Hyprland |
 | `hyprtoolkit` | 0.7.0 | GUI toolkit for the screen share picker and hyprland-guiutils |
 | `hyprland-guiutils` | 0.2.2 | Dialogs, run prompt and welcome screen Hyprland calls |
+| `hypridle` | 0.1.8 | Idle daemon |
+| `hyprlock` | 0.9.7 | Screen locker. Checks passwords through PAM's `login` stack |
+| `hyprpaper` | 0.8.5 | Wallpaper utility |
+| `hyprpicker` | 0.4.8 | Color picker |
+| `hyprsunset` | 0.4.0 | Blue-light filter |
+| `hyprpolkitagent` | 0.2.0 | Polkit agent. Its user service is off until you enable it |
+| `hyprpwcenter` | 0.1.2 | PipeWire control center |
+| `hyprshutdown` | 0.1.2 | Closes apps gracefully before exiting Hyprland. Bundles glaze 6.1.0 |
+| `hyprsysteminfo` | 0.2.0 | System info window. Bundles glaze 6.1.0 |
+| `hyprlauncher` | 0.1.7 | App launcher and picker |
+| `hyprland-qt-support` | 0.1.0 | QML style for Hyprland's Qt apps |
+| `hyprqt6engine` | 0.1.0 | Qt 6 platform theme, replaces qt6ct. Tied to the exact Qt version it was built with |
 | `ffmpeg-full` | 9.1 | `ffmpeg` and `ffprobe` with x264 and x265 (8/10/12-bit) linked in, plus VA-API, NVENC/NVDEC and Vulkan. Its libraries live in a private `/usr/lib64/ffmpeg-full` that only these two programs load, so they don't clash with Fedora's `libav*-free`. Conflicts with `ffmpeg-free` |
 | `hyprland-protocols-devel` | 0.8.0 | Build-only |
 | `hyprwayland-scanner-devel` | 0.4.6 | Build-only. Fedora's 0.4.2 generates code GCC 16 rejects |
@@ -88,6 +100,8 @@ with this repo's key. So:
   builds against it, so they get rebuilt against the new one. This includes
   Fedora's libraries: if Fedora moves, say, libvpx or SVT-AV1 to a new soname,
   installing `ffmpeg-full` fails until its `Release` is bumped.
+- `hyprqt6engine` uses Qt's private API and requires the exact Qt version it
+  was built with. Bump its `Release` whenever Fedora updates Qt.
 
 The **Check upstream releases** workflow runs daily and can also run on demand.
 It proposes stable updates in separate PRs for FFmpeg and the Hyprland stack.

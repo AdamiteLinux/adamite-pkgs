@@ -28,6 +28,18 @@ PACKAGES=(
     hyprland
     xdg-desktop-portal-hyprland
     hyprland-guiutils
+    hypridle
+    hyprlock
+    hyprpaper
+    hyprpicker
+    hyprsunset
+    hyprpolkitagent
+    hyprpwcenter
+    hyprshutdown
+    hyprsysteminfo
+    hyprlauncher
+    hyprland-qt-support
+    hyprqt6engine
     ffmpeg-full
 )
 
