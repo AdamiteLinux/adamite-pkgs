@@ -73,6 +73,17 @@ def update_checksum(path, old_url, new_url):
     return pin.sub(f"{digest}  {new_name}", contents)
 
 
+def update_hyprland_commit(spec, version):
+    pin = re.search(r"^%global upstream_commit[ \t]+([0-9a-f]{40})$", spec, re.MULTILINE)
+    if not pin:
+        raise ValueError("Missing or invalid Hyprland upstream_commit pin")
+    with fetch(f"https://api.github.com/repos/hyprwm/Hyprland/commits/v{version}") as response:
+        commit = json.load(response)["sha"]
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise ValueError(f"Invalid Hyprland commit for v{version}")
+    return replace(spec, pin, commit)
+
+
 def update(root, group):
     paths = {path.stem: path for path in sorted((root / "specs").glob("*/*.spec"))}
     specs = {name: path.read_text() for name, path in paths.items()}
@@ -118,6 +129,8 @@ def update(root, group):
             changes[sources] = update_checksum(sources, source_url(spec, old), source_url(spec, new))
             spec = replace(spec, release, f"1{match[2]}")
             spec = replace(spec, field(spec, "Version"), new)
+            if name == "hyprland":
+                spec = update_hyprland_commit(spec, new)
             summary.append(f"- `{name}`: {old} → {new}")
         else:
             new_release = int(match[1]) + 1
