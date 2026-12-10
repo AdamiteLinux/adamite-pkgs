@@ -1,0 +1,740 @@
+# Adamite: never download or install headers as root; build plugins in the "fedora" Space against the matching plugin SDK.
+--- a/hyprpm/src/core/DataState.cpp
++++ b/hyprpm/src/core/DataState.cpp
+@@ -41,16 +41,12 @@
+     return std::filesystem::path(std::format("/var/cache/hyprpm/{}", g_pPluginManager->m_szUsername));
+ }
+ 
+-std::string DataState::getHeadersPath() {
+-    return getDataStatePath() / "headersRoot";
+-}
+-
+ std::vector<std::filesystem::path> DataState::getPluginStates() {
+     ensureStateStoreExists();
+ 
+     std::vector<std::filesystem::path> states;
+     for (const auto& entry : std::filesystem::directory_iterator(getDataStatePath())) {
+-        if (!entry.is_directory() || entry.path().stem() == "headersRoot")
++        if (!entry.is_directory())
+             continue;
+ 
+         const auto stateFile = entry.path() / "state.toml";
+@@ -63,20 +59,9 @@
+ }
+ 
+ void DataState::ensureStateStoreExists() {
+-    std::error_code ec;
+-    if (!std::filesystem::exists(getHeadersPath(), ec) || ec) {
+-        std::println("{}", infoString("The hyprpm state store doesn't exist. Creating now..."));
+-        if (!std::filesystem::exists("/var/cache/hyprpm/", ec) || ec) {
+-            if (!NSys::root::createDirectory("/var/cache/hyprpm", "755"))
+-                Debug::die("ensureStateStoreExists: Failed to run a superuser cmd");
+-        }
+-        if (!std::filesystem::exists(getDataStatePath(), ec) || ec) {
+-            if (!NSys::root::createDirectory(getDataStatePath().string(), "755"))
+-                Debug::die("ensureStateStoreExists: Failed to run a superuser cmd");
+-        }
+-        if (!NSys::root::createDirectory(getHeadersPath(), "755"))
+-            Debug::die("ensureStateStoreExists: Failed to run a superuser cmd");
+-    }
++    const auto path = getDataStatePath();
++    if (!std::filesystem::exists(path) && !NSys::root::createDirectory(path.string(), "755"))
++        Debug::die("ensureStateStoreExists: Failed to run a superuser cmd");
+ }
+ 
+ void DataState::addNewPluginRepo(const SPluginRepository& repo) {
+@@ -103,7 +88,7 @@
+         const auto filename = std::format("{}.so", p.name);
+ 
+         // copy .so to the good place and chmod 755
+-        if (std::filesystem::exists(p.filename)) {
++        if (!p.failed && std::filesystem::exists(p.filename)) {
+             if (!NSys::root::install(p.filename, (PATH / filename).string(), "0755"))
+                 Debug::die("addNewPluginRepo: failed to install so file");
+         }
+--- a/hyprpm/src/core/DataState.hpp
++++ b/hyprpm/src/core/DataState.hpp
+@@ -11,7 +11,6 @@
+ 
+ namespace DataState {
+     std::filesystem::path              getDataStatePath();
+-    std::string                        getHeadersPath();
+     std::vector<std::filesystem::path> getPluginStates();
+     void                               ensureStateStoreExists();
+     void                               addNewPluginRepo(const SPluginRepository& repo);
+--- a/hyprpm/src/core/PluginManager.cpp
++++ b/hyprpm/src/core/PluginManager.cpp
+@@ -20,6 +20,8 @@
+ 
+ #include <sys/types.h>
+ #include <sys/stat.h>
++#include <sys/wait.h>
++#include <spawn.h>
+ #include <pwd.h>
+ #include <unistd.h>
+ 
+@@ -44,16 +46,80 @@
+     return proc.stdOut();
+ }
+ 
++// Adamite builds plugins in this Space, against adamite-hyprland-plugin-sdk, in a home folder shared with it.
++static constexpr const char* BUILD_SPACE  = "fedora";
++static constexpr const char* BUILD_DIR    = "HyprpmBuilds";
++static constexpr const char* SDK_IDENTITY = "/usr/share/adamite-hyprland-plugin-sdk/hyprland-version.json";
++
+ static std::string getTempRoot() {
+-    static auto ENV = getenv("XDG_RUNTIME_DIR");
+-    if (!ENV) {
+-        std::cerr << "\nERROR: XDG_RUNTIME_DIR not set!\n";
+-        exit(1);
++    static const auto STR = std::format("{}/{}/", getpwuid(getuid())->pw_dir, BUILD_DIR);
++    return STR;
++}
++
++// Checks before any `spaces enter`, which would create a missing Space.
++static bool checkSpaceSdk(const std::string& wantAbi) {
++    const auto hint = "Run adamite check hyprpm for details and the fix.";
++    if (!std::filesystem::exists(std::format("/var/lib/spaces/{}/info.json", BUILD_SPACE))) {
++        std::println(stderr, "\n{}", failureString("There is no '{}' Space to build plugins in. {}", BUILD_SPACE, hint));
++        return false;
+     }
+ 
+-    const auto STR = std::format("{}/hyprpm/", ENV);
++    CProcess proc("spaces", {"enter", BUILD_SPACE, "--", "cat", SDK_IDENTITY});
++    std::string found = "no SDK identity (is adamite-hyprland-plugin-sdk installed?)";
++    if (proc.runSync()) {
++        auto json = glz::read_json<glz::generic>(proc.stdOut());
++        if (json && (*json)["abiHash"].is_string())
++            found = (*json)["abiHash"].get_string();
++    }
+ 
+-    return STR;
++    if (!wantAbi.empty() && found == wantAbi)
++        return true;
++
++    std::println(stderr, "\n{}", failureString("The plugin SDK in the '{}' Space does not match the installed Hyprland.\n  expected ABI: {}\n  found: {}\n  {}", BUILD_SPACE,
++                                                wantAbi, found, hint));
++    return false;
++}
++
++// Runs one manifest step in the job folder inside the Space, streaming its output. Returns its exit status, or -1.
++static int runBuildStepInSpace(const std::string& jobDir, const std::string& step) {
++    const auto job    = std::format("{}/{}", BUILD_DIR, std::filesystem::path(jobDir).filename().string());
++    const auto status = job + ".status";
++    const auto host   = std::filesystem::path(getTempRoot()).parent_path().parent_path() / status;
++    std::filesystem::remove(host);
++
++    // shortcut: `spaces enter` always exits 0, so the guest writes the step's status to a file; drop once spaces propagates it
++    std::vector<std::string> args = {"spaces", "enter", BUILD_SPACE, "--", "sh", "-c", R"(cd -- "$HOME/$1" && sh -c "$3"; echo "$?" > "$HOME/$2")", "sh", job, status, step};
++    std::vector<char*>       argv;
++    for (auto& a : args)
++        argv.push_back(a.data());
++    argv.push_back(nullptr);
++
++    pid_t pid = 0;
++    int   wstatus = 0;
++    if (posix_spawnp(&pid, argv[0], nullptr, nullptr, argv.data(), environ) != 0 || waitpid(pid, &wstatus, 0) < 0)
++        return -1;
++
++    int           code = -1;
++    std::ifstream ifs(host);
++    if (!(ifs >> code)) {
++        code = -1;
++        std::println(stderr, "\n{}", failureString("The build step did not run in the '{}' Space. Is ~/{} shared with it? Run adamite check hyprpm.", BUILD_SPACE, BUILD_DIR));
++    }
++    std::filesystem::remove(host);
++    return code;
++}
++
++// A manifest's output must be a regular file inside the job folder, even after resolving symlinks.
++static bool outputInJob(const std::string& jobDir, const std::string& output) {
++    std::error_code ec;
++    const auto      root = std::filesystem::canonical(jobDir, ec);
++    if (ec)
++        return false;
++    const auto file = std::filesystem::canonical(std::filesystem::path(jobDir) / output, ec);
++    if (ec || !std::filesystem::is_regular_file(file, ec))
++        return false;
++    const auto rel = file.lexically_relative(root);
++    return !rel.empty() && *rel.begin() != "..";
+ }
+ 
+ static bool isValidHash(std::string_view sv) {
+@@ -151,10 +217,13 @@
+     if (!hasDeps()) {
+         std::println(
+             stderr, "\n{}",
+-            failureString("Could not clone the plugin repository. Dependencies not satisfied. Hyprpm requires: cmake, cpio, hyprwayland-scanner, pkg-config, git, g++, gcc"));
++            failureString("Could not clone the plugin repository. Dependencies not satisfied."));
+         return false;
+     }
+ 
++    if (!checkSpaceSdk(getHyprlandVersion(false).abiHash))
++        return false;
++
+     if (DataState::pluginRepoExists(SPluginRepoIdentifier::fromUrl(url))) {
+         std::println(stderr, "\n{}", failureString("Could not clone the plugin repository. Repository already installed."));
+         return false;
+@@ -315,8 +384,6 @@
+     progress.print();
+ 
+     for (auto& p : pManifest->m_plugins) {
+-        std::string out;
+-
+         if (p.since > HLVER.commits && HLVER.commits >= 1 /* for --depth 1 clones, we can't check this. */) {
+             progress.printMessageAbove(failureString("Not building {}: your Hyprland version is too old.\n", p.name));
+             p.failed = true;
+@@ -325,23 +392,19 @@
+ 
+         progress.printMessageAbove(infoString("Building {}", p.name));
+ 
+-        const auto env = getPluginBuildEnv();
++        const auto env      = getPluginBuildEnv();
++        bool       stepsOk  = true;
+ 
+         for (auto const& bs : p.buildSteps) {
+-            const auto CMD_RAW = nixDevelopIfNeeded(std::format("cd {} && {} {}", m_szWorkingPluginDirectory, env, bs), HLVER);
+-
+-            if (!CMD_RAW) {
+-                progress.printMessageAbove(failureString("Failed to build {}: {}", p.name, CMD_RAW.error()));
++            const int code = runBuildStepInSpace(m_szWorkingPluginDirectory, std::format("{} {}", env, bs));
++            if (code != 0) {
++                progress.printMessageAbove(failureString("Build step failed with status {}: {}", code, bs));
++                stepsOk = false;
+                 break;
+             }
+-
+-            out += std::format(" -> {}\n{}\n", *CMD_RAW, execAndGet(*CMD_RAW));
+         }
+ 
+-        if (m_bVerbose)
+-            std::println("{}", verboseString("shell returned: {}", out));
+-
+-        if (!std::filesystem::exists(std::format("{}/{}", m_szWorkingPluginDirectory, p.output))) {
++        if (!stepsOk || !outputInJob(m_szWorkingPluginDirectory, p.output)) {
+             progress.printMessageAbove(failureString("Plugin {} failed to build.\n"
+                                                      "  This likely means that the plugin is either outdated, not yet available for your version, or broken.\n"
+                                                      "  If you are on -git, update first\n"
+@@ -414,258 +477,22 @@
+ }
+ 
+ eHeadersErrors CPluginManager::headersValid() {
++    // Headers ship in adamite-hyprland-plugin-sdk, normally in the build Space, so the host checks
++    // only the installed compositor. RPM pins it to this hyprpm build.
+     const auto HLVER = getHyprlandVersion(false);
+-
+-    if (!std::filesystem::exists(std::format("{}/share/pkgconfig/hyprland.pc", DataState::getHeadersPath())))
++    if (HLVER.hash.empty() || HLVER.abiHash.empty())
+         return HEADERS_MISSING;
+ 
+-    // find headers commit
+-    const std::string& cmd     = std::format("PKG_CONFIG_PATH=\"{}\" pkgconf --cflags --keep-system-cflags hyprland", getPkgConfigPath());
+-    auto               headers = execAndGet(cmd);
+-
+-    if (!headers.contains("-I/"))
+-        return HEADERS_MISSING;
+-
+-    headers.pop_back(); // pop newline
+-
+-    std::string verHeader;
+-
+-    while (!headers.empty()) {
+-        const auto PATH = headers.substr(0, headers.find(" -I/", 3));
+-
+-        if (headers.find(" -I/", 3) != std::string::npos)
+-            headers = headers.substr(headers.find("-I/", 3));
+-        else
+-            headers = "";
+-
+-        if (PATH.ends_with("protocols"))
+-            continue;
+-
+-        verHeader = std::format("{}/hyprland/src/version.h", trim(PATH.substr(2)));
+-        break;
+-    }
+-
+-    if (verHeader.empty())
+-        return HEADERS_CORRUPTED;
+-
+-    // read header
+-    std::ifstream ifs(verHeader);
+-    if (!ifs.good())
+-        return HEADERS_CORRUPTED;
+-
+-    std::string verHeaderContent((std::istreambuf_iterator<char>(ifs)), (std::istreambuf_iterator<char>()));
+-    ifs.close();
+-
+-    const auto HASHPOS = verHeaderContent.find("#define GIT_COMMIT_HASH");
+-
+-    if (HASHPOS == std::string::npos || HASHPOS + 23 >= verHeaderContent.length())
+-        return HEADERS_CORRUPTED;
+-
+-    std::string_view hash = verHeaderContent;
+-    hash.remove_prefix(HASHPOS + 23);
+-    hash = hash.substr(0, hash.find_first_of('\n'));
+-
+-    const auto FIRSTQUOTE = hash.find_first_of('"');
+-    if (FIRSTQUOTE == std::string_view::npos)
+-        return HEADERS_CORRUPTED;
+-
+-    hash.remove_prefix(FIRSTQUOTE + 1);
+-
+-    const auto SECONDQUOTE = hash.find_first_of('"');
+-    if (SECONDQUOTE == std::string_view::npos)
+-        return HEADERS_CORRUPTED;
+-
+-    hash = hash.substr(0, SECONDQUOTE);
+-
+-    if (hash != HLVER.hash)
+-        return HEADERS_MISMATCHED;
+-
+-    // check ABI hash too
+-    const auto GLOBALSTATE = DataState::getGlobalState();
+-
+-    if (GLOBALSTATE.headersAbiCompiled != HLVER.abiHash)
+-        return HEADERS_ABI_MISMATCH;
+-
+-    return HEADERS_OK;
++    return DataState::getGlobalState().headersAbiCompiled == HLVER.abiHash ? HEADERS_OK : HEADERS_ABI_MISMATCH;
+ }
+ 
+-bool CPluginManager::updateHeaders(bool force) {
+-    DataState::ensureStateStoreExists();
+-
+-    const auto HLVER = getHyprlandVersion(false);
+-
+-    if (!hasDeps()) {
+-        std::println("\n{}", failureString("Could not update. Dependencies not satisfied. Hyprpm requires: cmake, cpio, hyprwayland-scanner, pkg-config, git, g++, gcc"));
+-        return false;
+-    }
+-
+-    if (!std::filesystem::exists(getTempRoot())) {
+-        std::filesystem::create_directory(getTempRoot());
+-        std::filesystem::permissions(getTempRoot(), std::filesystem::perms::owner_all, std::filesystem::perm_options::replace);
+-    }
+-
+-    const auto CURRENTHEADERS = headersValid();
+-
+-    if (!force && CURRENTHEADERS == HEADERS_OK) {
+-        std::println("\n{}", successString("Headers up to date."));
++bool CPluginManager::checkPackagedHeaders() {
++    const auto status = headersValid();
++    if (status == HEADERS_OK || status == HEADERS_ABI_MISMATCH)
+         return true;
+-    }
+-
+-    CProgressBar progress;
+-    progress.m_iMaxSteps        = 5;
+-    progress.m_iSteps           = 0;
+-    progress.m_szCurrentMessage = "Cloning the hyprland repository";
+-    progress.print();
+-
+-    const std::string USERNAME   = getpwuid(getuid())->pw_name;
+-    const auto        WORKINGDIR = std::format("{}hyprland-{}", getTempRoot(), USERNAME);
+-
+-    if (!createSafeDirectory(WORKINGDIR)) {
+-        std::println("\n{}", failureString("Could not prepare working dir for hl"));
+-        return false;
+-    }
+-
+-    const auto& HL_URL = m_szCustomHlUrl.empty() ? "https://github.com/hyprwm/Hyprland" : m_szCustomHlUrl;
+-
+-    progress.printMessageAbove(statusString("!", Colors::YELLOW, "Cloning {}, this might take a moment.", HL_URL));
+-
+-    const bool bShallow = (HLVER.branch == "main") && !m_bNoShallow;
+-
+-    // let us give a bit of leg-room for shallowing
+-    // due to timezones, etc.
+-    const std::string SHALLOW_DATE =
+-        trim(HLVER.date).empty() ? "" : execAndGet(std::format("LC_TIME=\"en_US.UTF-8\" date --date='{} - 1 weeks' '+%a %b %d %H:%M:%S %Y'", HLVER.date));
+-
+-    if (m_bVerbose && bShallow)
+-        progress.printMessageAbove(verboseString("will shallow since: {}", SHALLOW_DATE));
+-
+-    std::string ret = execAndGet(std::format("cd {} && git clone --recursive '{}' hyprland-{}{}", getTempRoot(), HL_URL, USERNAME,
+-                                             (bShallow ? std::format(" --shallow-since='{}'", SHALLOW_DATE) : std::string{})));
+-
+-    if (!std::filesystem::exists(WORKINGDIR)) {
+-        progress.printMessageAbove(failureString("Clone failed. Retrying without shallow."));
+-        ret = execAndGet(std::format("cd {} && git clone --recursive '{}' hyprland-{}", getTempRoot(), HL_URL, USERNAME));
+-    }
+-
+-    if (!std::filesystem::exists(std::format("{}/.git", WORKINGDIR))) {
+-        std::println(stderr, "\n{}", failureString("Could not clone the Hyprland repository. shell returned:\n{}", ret));
+-        return false;
+-    }
+-
+-    progress.printMessageAbove(successString("Hyprland cloned"));
+-    progress.m_iSteps           = 2;
+-    progress.m_szCurrentMessage = "Checking out sources";
+-    progress.print();
+-
+-    if (m_bVerbose)
+-        progress.printMessageAbove(verboseString("will run: cd {} && git checkout {} 2>&1", WORKINGDIR, HLVER.hash));
+-
+-    ret = execAndGet(std::format("cd {} && git checkout {} 2>&1", WORKINGDIR, HLVER.hash));
+-
+-    if (ret.contains("fatal: unable to read tree")) {
+-        std::println(stderr, "\n{}",
+-                     failureString("Could not checkout the running Hyprland commit. If you are on -git, try updating.\n"
+-                                   "You can also try re-running hyprpm update with --no-shallow."));
+-        return false;
+-    }
+-
+-    if (m_bVerbose)
+-        progress.printMessageAbove(verboseString("git returned (co): {}", ret));
+-
+-    ret = execAndGet(std::format("cd {} ; git rm subprojects/tracy ; git submodule update --init 2>&1 ; git reset --hard --recurse-submodules {}", WORKINGDIR, HLVER.hash));
+-
+-    if (m_bVerbose)
+-        progress.printMessageAbove(verboseString("git returned (rs): {}", ret));
+-
+-    progress.printMessageAbove(successString("checked out to running ver"));
+-    progress.m_iSteps           = 3;
+-    progress.m_szCurrentMessage = "Building Hyprland";
+-    progress.print();
+-
+-    progress.printMessageAbove(statusString("!", Colors::YELLOW, "configuring Hyprland"));
+-
+-    if (m_bVerbose)
+-        progress.printMessageAbove(verboseString("setting PREFIX for cmake to {}", DataState::getHeadersPath()));
+-
+-    const auto CONFIGURE_CMD =
+-        nixDevelopIfNeeded(std::format("cd {} && cmake --no-warn-unused-cli -DCMAKE_BUILD_TYPE:STRING=Release -DCMAKE_INSTALL_PREFIX:STRING=\"{}\" -S . -B ./build", WORKINGDIR,
+-                                       DataState::getHeadersPath()),
+-                           HLVER);
+-
+-    if (!CONFIGURE_CMD) {
+-        std::println(stderr, "\n{}", failureString("Could not configure hyprland: {}", CONFIGURE_CMD.error()));
+-        return false;
+-    }
+-
+-    ret = execAndGet(*CONFIGURE_CMD);
+-    if (m_bVerbose)
+-        progress.printMessageAbove(verboseString("cmake returned: {}", ret));
+-
+-    if (ret.contains("CMake Error at")) {
+-        // missing deps, let the user know.
+-        std::string missing = ret.substr(ret.find("CMake Error at"));
+-        if (missing.contains('\n'))
+-            missing.erase(0, missing.find_first_of('\n') + 1);
+-        if (missing.contains("-- Configuring incomplete"))
+-            missing.erase(missing.find("-- Configuring incomplete"));
+-        if (missing.contains('\n'))
+-            missing.erase(missing.find_last_of('\n'));
+-
+-        std::println(stderr, "\n{}",
+-                     failureString("Could not configure the hyprland source, cmake complained:\n{}\n\n"
+-                                   "This likely means that you are missing the above dependencies or they are out of date.",
+-                                   missing));
+-        return false;
+-    }
+-
+-    progress.printMessageAbove(successString("configured Hyprland"));
+-    progress.m_iSteps           = 4;
+-    progress.m_szCurrentMessage = "Installing sources";
+-    progress.print();
+-
+-    std::string cmd = std::format("sed -i -e \"s#PREFIX = /usr/local#PREFIX = {}#\" {}/Makefile", DataState::getHeadersPath(), WORKINGDIR);
+-    if (m_bVerbose)
+-        progress.printMessageAbove(verboseString("prepare install will run: {}", cmd));
+-
+-    ret = execAndGet(cmd);
+ 
+-    cmd = std::format("make -C '{}' installheaders && chmod -R 644 '{}' && find '{}' -type d -exec chmod a+x {{}} \\;", WORKINGDIR, DataState::getHeadersPath(),
+-                      DataState::getHeadersPath());
+-
+-    if (m_bVerbose)
+-        progress.printMessageAbove(verboseString("install will run as sudo: {}", cmd));
+-
+-    // WORKINGDIR and headersPath should not contain anything unsafe. Usernames can't contain cmd exec parts.
+-    ret = NSys::root::runAsSuperuserUnsafe(cmd);
+-
+-    if (m_bVerbose)
+-        std::println("{}", verboseString("installer returned: {}", ret));
+-
+-    // remove build files
+-    std::filesystem::remove_all(WORKINGDIR);
+-
+-    auto HEADERSVALID = headersValid();
+-
+-    if (HEADERSVALID == HEADERS_OK || HEADERSVALID == HEADERS_ABI_MISMATCH) {
+-        progress.printMessageAbove(successString("installed headers"));
+-        progress.m_iSteps           = 5;
+-        progress.m_szCurrentMessage = "Done!";
+-        progress.print();
+-
+-        std::print("\n");
+-    } else {
+-        progress.printMessageAbove(failureString("failed to install headers with error code {} ({})", sc<int>(HEADERSVALID), headerErrorShort(HEADERSVALID)));
+-        progress.printMessageAbove(infoString("if the problem persists, try running hyprpm purge-cache."));
+-        progress.m_iSteps           = 5;
+-        progress.m_szCurrentMessage = "Failed";
+-        progress.print();
+-
+-        std::print(stderr, "\n\n{}", headerError(HEADERSVALID));
+-
+-        return false;
+-    }
+-
+-    return true;
++    std::print(stderr, "{}", headerError(status));
++    return false;
+ }
+ 
+ bool CPluginManager::updatePlugins(bool forceUpdateAll) {
+@@ -687,6 +514,9 @@
+         return true;
+     }
+ 
++    if (!hasDeps() || !checkSpaceSdk(HLVER.abiHash))
++        return false;
++
+     CProgressBar progress;
+     progress.m_iMaxSteps        = (REPOS.size() * 2) + 2;
+     progress.m_iSteps           = 0;
+@@ -818,8 +648,6 @@
+         bool anyPluginSkipped       = false;
+ 
+         for (auto& p : pManifest->m_plugins) {
+-            std::string out;
+-
+             if (p.since > HLVER.commits && HLVER.commits >= 1000 /* for shallow clones, we can't check this. 1000 is an arbitrary number I chose. */) {
+                 progress.printMessageAbove(failureString("Not building {}: your Hyprland version is too old.\n", p.name));
+                 p.failed         = true;
+@@ -829,23 +657,19 @@
+ 
+             progress.printMessageAbove(infoString("Building {}", p.name));
+ 
+-            const auto env = getPluginBuildEnv();
++            const auto env     = getPluginBuildEnv();
++            bool       stepsOk = true;
+ 
+             for (auto const& bs : p.buildSteps) {
+-                const auto CMD_RAW = nixDevelopIfNeeded(std::format("cd {} && {} {}", m_szWorkingPluginDirectory, env, bs), HLVER);
+-
+-                if (!CMD_RAW) {
+-                    progress.printMessageAbove(failureString("Failed to build {}: {}", p.name, CMD_RAW.error()));
++                const int code = runBuildStepInSpace(m_szWorkingPluginDirectory, std::format("{} {}", env, bs));
++                if (code != 0) {
++                    progress.printMessageAbove(failureString("Build step failed with status {}: {}", code, bs));
++                    stepsOk = false;
+                     break;
+                 }
+-
+-                out += std::format(" -> {}\n{}\n", *CMD_RAW, execAndGet(*CMD_RAW));
+             }
+ 
+-            if (m_bVerbose)
+-                std::println("{}", verboseString("shell returned: {}", out));
+-
+-            if (!std::filesystem::exists(std::format("{}/{}", m_szWorkingPluginDirectory, p.output))) {
++            if (!stepsOk || !outputInJob(m_szWorkingPluginDirectory, p.output)) {
+                 std::println(stderr,
+                              "\n{}\n"
+                              "  This likely means that the plugin is either outdated, not yet available for your version, or broken.\n"
+@@ -860,6 +684,14 @@
+             progress.printMessageAbove(successString("built {} into {}", p.name, p.output));
+         }
+ 
++        if (anyPluginFailedToBuild) {
++            // Keep the installed build and state; the unchanged hash makes the next update retry.
++            std::filesystem::remove_all(m_szWorkingPluginDirectory);
++            failedRepos.emplace_back(repo.name);
++            progress.printMessageAbove(failureString("some plugins in {} failed to build; kept its installed build", repo.name));
++            continue;
++        }
++
+         // add repo toml to DataState
+         SPluginRepository newrepo = repo;
+         newrepo.plugins.clear();
+@@ -868,9 +700,7 @@
+         std::string repohash = execAndGet(std::format("cd {} && git rev-parse HEAD", m_szWorkingPluginDirectory));
+         if (!repohash.empty())
+             repohash.pop_back();
+-        // a build failure must not record the fetched hash: the next update would consider the
+-        // repo up-to-date and never retry the build. An empty hash never matches, so it retries.
+-        newrepo.hash = anyPluginFailedToBuild ? "" : repohash;
++        newrepo.hash = repohash;
+         for (auto const& p : pManifest->m_plugins) {
+             const auto OLDPLUGINIT = std::ranges::find_if(repo.plugins, [&](const auto& other) { return other.name == p.name; });
+             newrepo.plugins.emplace_back(SPlugin{.name     = p.name,
+@@ -883,12 +713,6 @@
+ 
+         std::filesystem::remove_all(m_szWorkingPluginDirectory);
+ 
+-        if (anyPluginFailedToBuild) {
+-            failedRepos.emplace_back(repo.name);
+-            progress.printMessageAbove(failureString("updated {}, but some plugins failed to build", repo.name));
+-            continue;
+-        }
+-
+         if (anyPluginSkipped) {
+             // skipping is a persistent condition (hyprland too old for the plugin), so it deliberately
+             // does not fail the update: that would force a full rebuild on every subsequent update
+@@ -1092,10 +916,10 @@
+ 
+ std::string CPluginManager::headerError(const eHeadersErrors err) {
+     switch (err) {
+-        case HEADERS_CORRUPTED: return failureString("Headers corrupted. Please run hyprpm update to fix those.\n");
+-        case HEADERS_MISMATCHED: return failureString("Headers version mismatch. Please run hyprpm update to fix those.\n");
++        case HEADERS_CORRUPTED: return failureString("Packaged headers are corrupted; reinstall hyprpm.\n");
++        case HEADERS_MISMATCHED: return failureString("Packaged headers do not match Hyprland; install matching RPMs.\n");
+         case HEADERS_NOT_HYPRLAND: return failureString("It doesn't seem you are running on hyprland.\n");
+-        case HEADERS_MISSING: return failureString("Headers missing. Please run hyprpm update to fix those.\n");
++        case HEADERS_MISSING: return failureString("Could not read the installed Hyprland build identity; reinstall hyprland.\n");
+         case HEADERS_ABI_MISMATCH: return failureString("ABI is mismatched. Please run hyprpm update to fix that.\n");
+         case HEADERS_DUPLICATED: {
+             return failureString("Headers duplicated!!! This is a very bad sign.\n"
+@@ -1125,7 +949,7 @@
+         return true; // dep check not needed if we are on nix
+ 
+     bool                     hasAllDeps = true;
+-    std::vector<std::string> deps       = {"cmake", "cpio", "hyprwayland-scanner", "pkg-config", "g++", "gcc", "git"};
++    std::vector<std::string> deps       = {"git", "spaces"};
+ 
+     for (auto const& d : deps) {
+         if (!execAndGet(std::format("command -v {}", d)).contains("/")) {
+@@ -1154,7 +978,7 @@
+ }
+ 
+ const std::string& CPluginManager::getPkgConfigPath() {
+-    static const auto str = std::format("{}/share/pkgconfig:$PKG_CONFIG_PATH", DataState::getHeadersPath());
++    static const auto str = std::string{"/usr/share/pkgconfig:$PKG_CONFIG_PATH"};
+     return str;
+ }
+ 
+--- a/hyprpm/src/core/PluginManager.hpp
++++ b/hyprpm/src/core/PluginManager.hpp
+@@ -52,7 +52,7 @@
+     bool                   removePluginRepo(const SPluginRepoIdentifier& identifier);
+ 
+     eHeadersErrors         headersValid();
+-    bool                   updateHeaders(bool force = false);
++    bool                   checkPackagedHeaders();
+     bool                   updatePlugins(bool forceUpdateAll);
+ 
+     void                   listAllPlugins();
+@@ -72,9 +72,8 @@
+     bool                   hasDeps();
+ 
+     bool                   m_bVerbose   = false;
+-    bool                   m_bNoShallow = false;
+     bool                   m_bNoNix     = false;
+-    std::string            m_szCustomHlUrl, m_szUsername, m_szArgv0;
++    std::string            m_szUsername, m_szArgv0;
+ 
+     // will delete recursively if exists!!
+     bool createSafeDirectory(const std::string& path);
+--- a/hyprpm/src/helpers/Sys.cpp
++++ b/hyprpm/src/helpers/Sys.cpp
+@@ -162,12 +162,3 @@
+ 
+     return proc.runSync() && proc.exitCode() == 0;
+ }
+-
+-std::string NSys::root::runAsSuperuserUnsafe(const std::string& cmd) {
+-    CProcess proc(subin(), {"/bin/sh", "-c", cmd});
+-
+-    if (!proc.runSync())
+-        return "";
+-
+-    return proc.stdOut();
+-}
+--- a/hyprpm/src/helpers/Sys.hpp
++++ b/hyprpm/src/helpers/Sys.hpp
+@@ -18,8 +18,5 @@
+         [[nodiscard("Discarding could lead to vulnerabilities and bugs")]] bool createDirectory(const std::string& path, const std::string& mode);
+         [[nodiscard("Discarding could lead to vulnerabilities and bugs")]] bool removeRecursive(const std::string& path);
+         [[nodiscard("Discarding could lead to vulnerabilities and bugs")]] bool install(const std::string& what, const std::string& where, const std::string& mode);
+-
+-        // Do not use this unless absolutely necessary!
+-        std::string runAsSuperuserUnsafe(const std::string& cmd);
+     };
+ };
+--- a/hyprpm/src/main.cpp
++++ b/hyprpm/src/main.cpp
+@@ -21,7 +21,7 @@
+ ┣ update                        → Check and update all plugins if needed.
+ ┣ reload                        → Reload hyprpm state. Ensure all enabled plugins are loaded.
+ ┣ list                          → List all installed plugins.
+-┣ purge-cache                   → Remove the entire hyprpm cache, built plugins, hyprpm settings and headers.
++┣ purge-cache                   → Remove the entire hyprpm cache, built plugins and hyprpm settings.
+ ┃
+ ┣ Flags:
+ ┃
+@@ -30,9 +30,7 @@
+ ┃                                 Warnings/Errors trigger notifications regardless of this flag.
+ ┣ --help         | -h           → Show this menu.
+ ┣ --verbose      | -v           → Enable too much logging.
+-┣ --force        | -f           → Force an operation ignoring checks (e.g. update -f).
+-┣ --no-shallow   | -s           → Disable shallow cloning of Hyprland sources.
+-┣ --hl-url       |              → Pass a custom hyprland source url.
++┣ --force        | -f           → Force a plugin rebuild or reload.
+ ┗
+ )#";
+ 
+@@ -48,8 +46,7 @@
+     }
+ 
+     std::vector<std::string> command;
+-    bool                     notify = false, verbose = false, force = false, noShallow = false, noNix = false;
+-    std::string              customHlUrl;
++    bool                     notify = false, verbose = false, force = false, noNix = false;
+ 
+     for (int i = 1; i < argc; ++i) {
+         if (ARGS[i].starts_with("-")) {
+@@ -66,15 +63,6 @@
+                 verbose = true;
+             } else if (ARGS[i] == "--no-nix") {
+                 noNix = true;
+-            } else if (ARGS[i] == "--no-shallow" || ARGS[i] == "-s") {
+-                noShallow = true;
+-            } else if (ARGS[i] == "--hl-url") {
+-                if (i + 1 >= argc) {
+-                    std::println(stderr, "Missing argument for --hl-url");
+-                    return 1;
+-                }
+-                customHlUrl = ARGS[i + 1];
+-                i++;
+             } else if (ARGS[i] == "--force" || ARGS[i] == "-f") {
+                 force = true;
+                 std::println("{}", statusString("!", Colors::RED, "Using --force, I hope you know what you are doing."));
+@@ -93,9 +81,7 @@
+ 
+     g_pPluginManager                  = std::make_unique<CPluginManager>();
+     g_pPluginManager->m_bVerbose      = verbose;
+-    g_pPluginManager->m_bNoShallow    = noShallow;
+     g_pPluginManager->m_bNoNix        = noNix;
+-    g_pPluginManager->m_szCustomHlUrl = customHlUrl;
+     g_pPluginManager->m_szArgv0       = argv[0];
+ 
+     if (command[0] == "add") {
+@@ -120,7 +106,8 @@
+         NSys::root::cacheSudo();
+         CScopeGuard x([] { NSys::root::dropSudo(); });
+ 
+-        g_pPluginManager->updateHeaders(false);
++        if (!g_pPluginManager->checkPackagedHeaders())
++            return 1;
+ 
+         return g_pPluginManager->addNewPluginRepo(command[1], rev) ? 0 : 1;
+     } else if (command[0] == "remove") {
+@@ -141,7 +128,7 @@
+         const auto  GLOBALSTATE      = DataState::getGlobalState();
+         const bool  COMPILEDOUTDATED = HLVER.abiHash != GLOBALSTATE.headersAbiCompiled;
+         const bool  headersValid     = g_pPluginManager->headersValid() == HEADERS_OK;
+-        const bool  headers          = g_pPluginManager->updateHeaders(force);
++        const bool  headers          = g_pPluginManager->checkPackagedHeaders();
+ 
+         if (headers) {
+             const bool pluginsUpdated = g_pPluginManager->updatePlugins(!headersValid || force || COMPILEDOUTDATED);
+@@ -163,7 +150,7 @@
+             if (!pluginsUpdated || loadState != LOADSTATE_OK)
+                 return 1;
+         } else {
+-            g_pPluginManager->notify(ICON_ERROR, 0, 10000, "[hyprpm] Couldn't update headers");
++            g_pPluginManager->notify(ICON_ERROR, 0, 10000, "[hyprpm] Packaged Hyprland headers are unusable");
+             return 1;
+         }
+     } else if (command[0] == "enable") {

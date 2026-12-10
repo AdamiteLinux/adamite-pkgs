@@ -1,8 +1,9 @@
 %global glaze_version 7.2.0
+%global upstream_commit 11cbc6c577b84ffb1edf4df3fc5b6128c3ae6947
 
 Name:           hyprland
 Version:        0.57.2
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        Dynamic tiling Wayland compositor that doesn't sacrifice on its looks
 
 # hyprland: BSD-3-Clause
@@ -15,6 +16,7 @@ URL:            https://github.com/hyprwm/Hyprland
 Source0:        %{url}/releases/download/v%{version}/source-v%{version}.tar.gz
 # Hyprland's CMake fetches glaze from git at build time; ship the release instead.
 Source1:        https://github.com/stephenberry/glaze/archive/v%{glaze_version}/glaze-%{glaze_version}.tar.gz
+Patch0:         hyprpm-packaged-headers.patch
 
 BuildRequires:  cmake
 BuildRequires:  gcc-c++
@@ -46,6 +48,7 @@ BuildRequires:  pkgconfig(pangocairo)
 BuildRequires:  pkgconfig(pixman-1)
 BuildRequires:  pkgconfig(re2)
 BuildRequires:  pkgconfig(readline)
+BuildRequires:  pkgconfig(tomlplusplus)
 BuildRequires:  pkgconfig(uuid)
 BuildRequires:  pkgconfig(wayland-protocols) >= 1.49
 BuildRequires:  pkgconfig(wayland-scanner)
@@ -71,8 +74,39 @@ Hyprland is a dynamic tiling Wayland compositor that doesn't sacrifice
 on its looks. It supports multiple layouts, fancy effects, has a
 very flexible IPC model allowing for a lot of customization and more.
 
-This build leaves out hyprpm and the plugin headers, the UWSM session,
-and the default wallpapers.
+This build leaves out the UWSM session and default wallpapers.
+
+%package -n     hyprpm
+Summary:        Hyprland plugin manager
+Requires:       %{name}%{?_isa} = %{version}-%{release}
+Requires:       git-core
+
+%description -n hyprpm
+Hyprland's plugin manager. Plugins build in the "fedora" Space, as your user,
+against the matching adamite-hyprland-plugin-sdk staged in ~/HyprpmBuilds,
+instead of headers downloaded and installed as root.
+
+%package -n     adamite-hyprland-plugin-sdk
+Summary:        Headers and build tools for plugins for this exact Hyprland build
+# A build Space needs no compositor, but one installed alongside must match.
+Requires:       (%{name}%{?_isa} = %{version}-%{release} if %{name}%{?_isa})
+Requires:       cmake
+Requires:       gcc-c++
+Requires:       make
+Requires:       pkgconf-pkg-config
+# Plugins use some headers beyond the libraries declared in hyprland.pc.
+# render/ShaderLoader.hpp, pulled in by render/OpenGL.hpp, includes glslang.
+Requires:       cmake(glslang)
+Requires:       pkgconfig(hyprwire)
+Requires:       pkgconfig(libudev)
+Requires:       pkgconfig(lua)
+Requires:       pkgconfig(pangocairo)
+Requires:       pkgconfig(pixman-1)
+
+%description -n adamite-hyprland-plugin-sdk
+Hyprland plugin headers, hyprland.pc and build tools from the same build as
+the compositor. hyprland-version.json records that build's commit and ABI hash,
+to compare with the compositor that will load the plugins.
 
 %prep
 %autosetup -n %{name}-source -p1 -a1
@@ -81,11 +115,11 @@ cp -p subprojects/udis86/LICENSE LICENSE-udis86
 cp -p glaze-%{glaze_version}/LICENSE LICENSE-glaze
 
 %build
-# hyprctl reports these; release tarballs have no git metadata.
-export GIT_TAG=v%{version}
+# Use the upstream release commit for Hyprland's ABI and plugin commit pins.
+export GIT_COMMIT_HASH=%{upstream_commit} GIT_BRANCH=v%{version} GIT_TAG=v%{version}
 %cmake \
     -DCMAKE_BUILD_TYPE=Release \
-    -DNO_HYPRPM=ON \
+    -DCMAKE_DISABLE_FIND_PACKAGE_Git=ON \
     -DNO_UWSM=ON \
     -DFETCHCONTENT_FULLY_DISCONNECTED=ON \
     -DFETCHCONTENT_SOURCE_DIR_GLAZE=$PWD/glaze-%{glaze_version}
@@ -97,12 +131,16 @@ export GIT_TAG=v%{version}
 mkdir -p %{buildroot}%{_userunitdir}
 mv %{buildroot}%{_libdir}/systemd/user/hyprland-session.target %{buildroot}%{_userunitdir}/
 rm -rf %{buildroot}%{_libdir}/systemd
-# Plugin headers (no hyprpm) and glaze's own install rules.
-rm -rf %{buildroot}%{_includedir} %{buildroot}%{_datadir}/pkgconfig \
+# Leave the pinned Glaze copy private to this build.
+rm -rf %{buildroot}%{_includedir}/glaze \
        %{buildroot}%{_datadir}/glaze %{buildroot}%{_libdir}/cmake
 # The 48 MB of default wallpapers. Hyprland falls back to a plain background,
 # and shells like Noctalia draw their own.
 rm -f %{buildroot}%{_datadir}/hypr/wall*.png
+# The SDK's build identity, as the compositor reports it to hyprpm.
+mkdir -p %{buildroot}%{_datadir}/adamite-hyprland-plugin-sdk
+%{buildroot}%{_bindir}/Hyprland --version-json \
+    > %{buildroot}%{_datadir}/adamite-hyprland-plugin-sdk/hyprland-version.json
 
 %files
 %license LICENSE LICENSE-udis86 LICENSE-glaze
@@ -116,3 +154,16 @@ rm -f %{buildroot}%{_datadir}/hypr/wall*.png
 %{_userunitdir}/hyprland-session.target
 %{_mandir}/man1/hyprctl.1*
 %{_mandir}/man1/Hyprland.1*
+
+%files -n hyprpm
+%license LICENSE LICENSE-glaze
+%{_bindir}/hyprpm
+%{_datadir}/bash-completion/completions/hyprpm
+%{_datadir}/fish/vendor_completions.d/hyprpm.fish
+%{_datadir}/zsh/site-functions/_hyprpm
+
+%files -n adamite-hyprland-plugin-sdk
+%license LICENSE
+%{_includedir}/hyprland/
+%{_datadir}/pkgconfig/hyprland.pc
+%{_datadir}/adamite-hyprland-plugin-sdk/
