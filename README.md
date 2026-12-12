@@ -7,7 +7,9 @@ on other people's COPRs.
 
 | Package | Version | Notes |
 |---|---|---|
-| `hyprland` | 0.57.2 | No hyprpm/plugin headers, no UWSM session, no default wallpapers (saves 48 MB) |
+| `hyprland` | 0.57.2 | No UWSM session or default wallpapers (saves 48 MB) |
+| `hyprpm` | 0.57.2 | Plugin manager without a compiler or headers; no header download |
+| `adamite-hyprland-plugin-sdk` | 0.57.2 | Headers, `hyprland.pc` and toolchain from the same build as `hyprland`, for building plugins (usually in a Fedora Space) |
 | `aquamarine` | 0.16.0 | |
 | `hyprcursor` | 0.1.14 | |
 | `hyprgraphics` | 0.7.0 | |
@@ -34,7 +36,7 @@ Built for the Fedora release Anatase uses (currently 45), x86_64.
   sources, is published and signed next to the binaries, under
   `fedora/<release>/source/`. `ffmpeg-full` is GPL, so its sources must be
   available. To get one:
-  `dnf download --source --repofrompath='lutvzn-source,https://lutvzn.github.io/adamite-pkgs/fedora/$releasever/source/' --repo lutvzn-source ffmpeg-full`
+  `dnf download --source --repofrompath='lutvzn-source,https://pkgs.adamite.org/fedora/$releasever/source/' --repo lutvzn-source ffmpeg-full`
 - **Signing**: RPMs, source RPMs and `repomd.xml` are signed with the key in
   [`RPM-GPG-KEY-lutvzn-packages`](./RPM-GPG-KEY-lutvzn-packages):
 
@@ -54,7 +56,7 @@ packages you need:
 ```dockerfile
 RUN --mount=type=bind,source=keys/lutvzn-packages.gpg,target=/tmp/lutvzn-packages.gpg \
     dnf -y install --setopt=install_weak_deps=False \
-        --repofrompath='lutvzn,https://lutvzn.github.io/adamite-pkgs/fedora/$releasever/$basearch/' \
+        --repofrompath='lutvzn,https://pkgs.adamite.org/fedora/$releasever/$basearch/' \
         --setopt=lutvzn.gpgcheck=1 \
         --setopt=lutvzn.repo_gpgcheck=1 \
         --setopt=lutvzn.gpgkey=file:///tmp/lutvzn-packages.gpg \
@@ -65,7 +67,7 @@ RUN --mount=type=bind,source=keys/lutvzn-packages.gpg,target=/tmp/lutvzn-package
 On a regular Fedora system:
 
 ```bash
-sudo curl -o /etc/yum.repos.d/lutvzn-packages.repo https://lutvzn.github.io/adamite-pkgs/lutvzn-packages.repo
+sudo curl -o /etc/yum.repos.d/lutvzn-packages.repo https://pkgs.adamite.org/lutvzn-packages.repo
 ```
 
 ## Adding or updating a package

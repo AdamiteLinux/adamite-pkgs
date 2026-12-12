@@ -61,6 +61,22 @@ class UpdatePackagesTests(unittest.TestCase):
             self.assertIn("Version: 1.9\nRelease: 4%{?dist}", path.read_text())
         self.assertIn("Release: 3%{?dist}", unrelated.read_text())
 
+    def test_hyprland_release_updates_plugin_commit_pin(self):
+        path = self.spec("hyprland", upstream=updater.HYPRWM + "Hyprland")
+        path.write_text(f"%global upstream_commit {'1' * 40}\n" + path.read_text())
+        commit = "2" * 40
+        responses = {
+            "https://api.github.com/repos/hyprwm/Hyprland/releases/latest": b'{"tag_name": "v1.10"}',
+            "https://api.github.com/repos/hyprwm/Hyprland/commits/v1.10": json.dumps({"sha": commit}).encode(),
+            updater.HYPRWM + "Hyprland/archive/v1.10/hyprland-1.10.tar.gz": b"Hyprland release archive",
+        }
+
+        with patch.object(updater, "fetch", lambda url: io.BytesIO(responses[url])):
+            updater.update(self.root, "hyprland")
+
+        self.assertIn(f"%global upstream_commit {commit}\n", path.read_text())
+        self.assertIn("Version: 1.10\nRelease: 1%{?dist}", path.read_text())
+
     def test_ffmpeg_ignores_prereleases_and_leaves_bundled_pins(self):
         path = self.spec("ffmpeg-full", upstream=updater.FFMPEG,
                          source="%{url}/releases/%{name}-%{version}.tar.xz")
