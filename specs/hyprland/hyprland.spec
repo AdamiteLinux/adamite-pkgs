@@ -3,7 +3,7 @@
 
 Name:           hyprland
 Version:        0.57.2
-Release:        2%{?dist}
+Release:        3%{?dist}
 Summary:        Dynamic tiling Wayland compositor that doesn't sacrifice on its looks
 
 # hyprland: BSD-3-Clause
