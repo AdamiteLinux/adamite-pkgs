@@ -2,7 +2,7 @@
 
 Name:           hyprshutdown
 Version:        0.1.2
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        Graceful shutdown utility for Hyprland
 
 # hyprshutdown: BSD-3-Clause

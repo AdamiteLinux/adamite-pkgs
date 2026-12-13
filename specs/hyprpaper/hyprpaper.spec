@@ -1,6 +1,6 @@
 Name:           hyprpaper
 Version:        0.8.5
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        Wayland wallpaper utility with IPC controls
 
 # hyprpaper: BSD-3-Clause
