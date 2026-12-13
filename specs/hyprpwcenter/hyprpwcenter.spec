@@ -1,6 +1,6 @@
 Name:           hyprpwcenter
 Version:        0.1.2
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        GUI PipeWire control center
 License:        BSD-3-Clause
 URL:            https://github.com/hyprwm/hyprpwcenter

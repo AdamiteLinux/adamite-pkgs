@@ -1,6 +1,6 @@
 Name:           hyprsunset
 Version:        0.4.0
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        Blue-light filter for Hyprland
 License:        BSD-3-Clause
 URL:            https://github.com/hyprwm/hyprsunset

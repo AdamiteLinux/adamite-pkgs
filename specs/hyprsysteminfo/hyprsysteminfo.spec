@@ -2,7 +2,7 @@
 
 Name:           hyprsysteminfo
 Version:        0.2.0
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        Shows information about the running system
 
 # hyprsysteminfo: BSD-3-Clause
