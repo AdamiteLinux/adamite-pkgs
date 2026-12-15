@@ -31,6 +31,7 @@ on other people's COPRs.
 | `hyprlauncher` | 0.1.7 | App launcher and picker |
 | `hyprland-qt-support` | 0.1.0 | QML style for Hyprland's Qt apps |
 | `hyprqt6engine` | 0.1.0 | Qt 6 platform theme, replaces qt6ct. Tied to the exact Qt version it was built with |
+| `adamite-installer` | 0.1.0 | Installer for Adamite that works with touch or a controller alone, for the ISO's live system. Its Rust libraries come in a second source, so it builds offline |
 | `ffmpeg-full` | 9.1 | `ffmpeg` and `ffprobe` with x264 and x265 (8/10/12-bit) linked in, plus VA-API, NVENC/NVDEC and Vulkan. Its libraries live in a private `/usr/lib64/ffmpeg-full` that only these two programs load, so they don't clash with Fedora's `libav*-free`. Conflicts with `ffmpeg-free` |
 | `hyprland-protocols-devel` | 0.8.0 | Build-only |
 | `hyprwayland-scanner-devel` | 0.4.6 | Build-only. Fedora's 0.4.2 generates code GCC 16 rejects |
@@ -102,6 +103,15 @@ with this repo's key. So:
   installing `ffmpeg-full` fails until its `Release` is bumped.
 - `hyprqt6engine` uses Qt's private API and requires the exact Qt version it
   was built with. Bump its `Release` whenever Fedora updates Qt.
+
+For a new `adamite-installer` version, change its version in `Cargo.toml` and tag it `v<version>`. Make the
+second source from that commit, and attach it to the GitHub release:
+
+```bash
+cargo vendor --locked vendor
+tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX -c vendor |
+    gzip -n9 > <package>-<version>-vendor.tar.gz
+```
 
 The **Check upstream releases** workflow runs daily and can also run on demand.
 It proposes stable updates in separate PRs for FFmpeg and the Hyprland stack.

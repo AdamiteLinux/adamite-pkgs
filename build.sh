@@ -40,6 +40,7 @@ PACKAGES=(
     hyprlauncher
     hyprland-qt-support
     hyprqt6engine
+    adamite-installer
     ffmpeg-full
 )
 
