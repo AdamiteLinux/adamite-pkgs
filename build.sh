@@ -43,6 +43,9 @@ PACKAGES=(
     adamite-greeter
     adamite-installer
     ffmpeg-full
+    hhd
+    vpower
+    steamos-manager
 )
 
 root=$PWD
