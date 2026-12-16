@@ -1,5 +1,5 @@
 Name:           adamite-installer
-Version:        0.1.1
+Version:        0.2.0
 Release:        1%{?dist}
 Summary:        Touch- and controller-friendly installer for Adamite
 
@@ -16,19 +16,28 @@ BuildRequires:  cargo-rpm-macros
 BuildRequires:  pkgconfig(gtk4) >= 4.16
 BuildRequires:  pkgconfig(libadwaita-1) >= 1.6
 
-# What it runs: bootc installs, the rest checks the disk and the PC and keeps it awake.
+# What it runs: bootc installs, the rest checks the disk and the PC and keeps it awake, changes
+# partitions and filesystems, joins Wi-Fi, and adds firmware boot entries.
 Requires:       bootc
+Requires:       btrfs-progs
+Requires:       dosfstools
+Requires:       e2fsprogs
+Requires:       efibootmgr
 Requires:       mokutil
+Requires:       NetworkManager
+Requires:       ntfsprogs
 Requires:       systemd
+Requires:       systemd-udev
 Requires:       tzdata
 Requires:       util-linux
 Requires:       xkeyboard-config
 
 %description
 A graphical installer for Adamite that works with touch, a game controller or a
-keyboard alone. It asks for a disk, a user, a keyboard layout and a time zone,
-then installs the Adamite image on the ISO with bootc. It runs as root, on the
-ISO's live system.
+keyboard alone. It joins Wi-Fi, asks for a disk, where on it to install (the
+whole disk, next to Windows or another Linux, or partitioned by hand), a user,
+a keyboard layout and a time zone, then installs Adamite with bootc. It runs as
+root, on the ISO's live system.
 
 %prep
 %autosetup -p1 -a1
