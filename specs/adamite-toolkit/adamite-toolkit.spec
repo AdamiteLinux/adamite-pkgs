@@ -1,5 +1,5 @@
 Name:           adamite-toolkit
-Version:        0.1.0
+Version:        0.2.0
 Release:        1%{?dist}
 Summary:        Command-line toolkit for Adamite
 
@@ -15,9 +15,9 @@ Source1:        %{url}/releases/download/v%{version}/%{name}-%{version}-vendor.t
 BuildRequires:  cargo-rpm-macros
 
 %description
-The adamite command: checks and sets up Adamite features. For now it sets up
-Hyprland plugins, which hyprpm builds in a Fedora Space so the host needs no
-compiler.
+The adamite command: checks and sets up Adamite features. It installs the
+Bazaar app store from Flathub, and sets up Hyprland plugins, which hyprpm builds
+in a Fedora Space so the host needs no compiler.
 
 %prep
 %autosetup -p1 -a1
