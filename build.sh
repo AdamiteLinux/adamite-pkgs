@@ -42,6 +42,7 @@ PACKAGES=(
     hyprqt6engine
     adamite-greeter
     adamite-installer
+    adamite-keyboard
     adamite-toolkit
     ffmpeg-full
     hhd

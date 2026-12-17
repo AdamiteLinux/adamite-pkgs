@@ -31,8 +31,9 @@ on other people's COPRs.
 | `hyprlauncher` | 0.1.7 | App launcher and picker |
 | `hyprland-qt-support` | 0.1.0 | QML style for Hyprland's Qt apps |
 | `hyprqt6engine` | 0.1.0 | Qt 6 platform theme, replaces qt6ct. Tied to the exact Qt version it was built with |
-| `adamite-greeter` | 0.1.0 | Touch-friendly login window for greetd. Its Rust libraries come in a second source, so it builds offline |
-| `adamite-installer` | 0.3.1 | Installer for Adamite that works with touch or a controller alone, for the ISO's live system. Its Rust libraries come in a second source, so it builds offline |
+| `adamite-greeter` | 0.2.0 | Touch-friendly login window for greetd. Its Rust libraries come in a second source, so it builds offline |
+| `adamite-installer` | 0.3.2 | Installer for Adamite that works with touch or a controller alone, for the ISO's live system. Its Rust libraries come in a second source, so it builds offline |
+| `adamite-keyboard` | 0.1.0 | On-screen keyboard for touch and game controllers, for niri, Hyprland, Sway and labwc. Its Rust libraries come in a second source, so it builds offline |
 | `adamite-toolkit` | 0.2.0 | The `adamite` command: checks and sets up Adamite features (installs Bazaar from Flathub, sets up Hyprland plugins built in a Fedora Space). Its Rust libraries come in a second source, so it builds offline |
 | `ffmpeg-full` | 9.1 | `ffmpeg` and `ffprobe` with x264 and x265 (8/10/12-bit) linked in, plus VA-API, NVENC/NVDEC and Vulkan. Its libraries live in a private `/usr/lib64/ffmpeg-full` that only these two programs load, so they don't clash with Fedora's `libav*-free`. Conflicts with `ffmpeg-free` |
 | `steamos-manager` | 26.4.1 | Valve's SteamOS Manager, from its GitHub mirror: TDP, GPU clocks and performance profiles in Steam's quick menu. Device profiles include the ROG Ally and Legion Go. The daemon is in `/usr/libexec`, so SELinux runs it unconfined like other services. Its Rust libraries come in a second source, attached to this repo's release of the same name |
@@ -109,7 +110,7 @@ with this repo's key. So:
 - `hyprqt6engine` uses Qt's private API and requires the exact Qt version it
   was built with. Bump its `Release` whenever Fedora updates Qt.
 
-For a new `adamite-greeter`, `adamite-installer` or `adamite-toolkit` version, change its version in `Cargo.toml` and tag it `v<version>`. Make the
+For a new `adamite-greeter`, `adamite-installer`, `adamite-keyboard` or `adamite-toolkit` version, change its version in `Cargo.toml` and tag it `v<version>`. Make the
 second source from that commit, and attach it to the GitHub release:
 
 ```bash
@@ -117,6 +118,9 @@ cargo vendor --locked vendor
 tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX -c vendor |
     gzip -n9 > <package>-<version>-vendor.tar.gz
 ```
+
+The greeter and the installer use `adamite-keyboard` as a library, named by its tag in their `Cargo.toml`. When that
+tag changes, change it in `%prep` of their specs too, or the build looks for it on the network and fails.
 
 The **Check upstream releases** workflow runs daily and can also run on demand.
 It proposes stable updates in separate PRs for FFmpeg and the Hyprland stack.

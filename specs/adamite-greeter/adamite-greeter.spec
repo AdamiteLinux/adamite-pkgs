@@ -1,5 +1,5 @@
 Name:           adamite-greeter
-Version:        0.1.0
+Version:        0.2.0
 Release:        1%{?dist}
 Summary:        Touch-friendly login window for greetd
 
@@ -24,6 +24,7 @@ Requires:       cage
 Requires:       gawk
 Requires:       greetd
 Requires:       greetd-selinux
+Requires:       swayidle
 Requires:       wlr-randr
 
 %description
@@ -34,6 +35,14 @@ adamite-greeter-session.
 %prep
 %autosetup -p1 -a1
 %cargo_prep -v vendor
+# The vendor folder also has the touch keyboard, which isn't from crates.io. The tag is the one in Cargo.toml.
+cat >> .cargo/config.toml <<'CONFIG'
+
+[source.adamite-keyboard]
+git = "https://github.com/lutvzn/adamite-keyboard"
+tag = "v0.1.0"
+replace-with = "vendored-sources"
+CONFIG
 
 %build
 %cargo_build

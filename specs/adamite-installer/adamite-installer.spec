@@ -1,5 +1,5 @@
 Name:           adamite-installer
-Version:        0.3.1
+Version:        0.3.2
 Release:        1%{?dist}
 Summary:        Touch- and controller-friendly installer for Adamite
 
@@ -43,6 +43,14 @@ installs Adamite with bootc. It runs as root, on the ISO's live system.
 %prep
 %autosetup -p1 -a1
 %cargo_prep -v vendor
+# The vendor folder also has the touch keyboard, which isn't from crates.io. The tag is the one in Cargo.toml.
+cat >> .cargo/config.toml <<'CONFIG'
+
+[source.adamite-keyboard]
+git = "https://github.com/lutvzn/adamite-keyboard"
+tag = "v0.1.0"
+replace-with = "vendored-sources"
+CONFIG
 
 %build
 %cargo_build
