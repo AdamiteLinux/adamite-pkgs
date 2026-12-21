@@ -1,5 +1,5 @@
 Name:           adamite-installer
-Version:        0.3.2
+Version:        0.6.0
 Release:        1%{?dist}
 Summary:        Touch- and controller-friendly installer for Adamite
 
@@ -13,8 +13,6 @@ Source0:        %{url}/archive/v%{version}/%{name}-%{version}.tar.gz
 Source1:        %{url}/releases/download/v%{version}/%{name}-%{version}-vendor.tar.gz
 
 BuildRequires:  cargo-rpm-macros
-BuildRequires:  pkgconfig(gtk4) >= 4.16
-BuildRequires:  pkgconfig(libadwaita-1) >= 1.6
 
 # What it runs: bootc installs, the rest checks the disk and the PC and keeps it awake, changes
 # partitions and filesystems, encrypts with the TPM, joins Wi-Fi, and adds firmware boot entries.
@@ -43,12 +41,17 @@ installs Adamite with bootc. It runs as root, on the ISO's live system.
 %prep
 %autosetup -p1 -a1
 %cargo_prep -v vendor
-# The vendor folder also has the touch keyboard, which isn't from crates.io. The tag is the one in Cargo.toml.
+# The vendor folder also has dependencies that aren't from crates.io. The tag and revision are the ones in Cargo.toml.
 cat >> .cargo/config.toml <<'CONFIG'
 
 [source.adamite-keyboard]
 git = "https://github.com/lutvzn/adamite-keyboard"
 tag = "v0.1.0"
+replace-with = "vendored-sources"
+
+[source."git+https://github.com/anomalyco/rune?rev=6302c68f4489fc01457eb3be45df658712b8ad21"]
+git = "https://github.com/anomalyco/rune"
+rev = "6302c68f4489fc01457eb3be45df658712b8ad21"
 replace-with = "vendored-sources"
 CONFIG
 
