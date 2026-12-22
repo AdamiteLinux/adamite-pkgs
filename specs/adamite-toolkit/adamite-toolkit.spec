@@ -6,7 +6,7 @@ Summary:        Command-line toolkit for Adamite
 # The toolkit: AGPL-3.0-only
 # The Rust libraries built into it: the rest, also listed in LICENSE.dependencies
 License:        AGPL-3.0-only AND MIT AND (MIT OR Apache-2.0) AND (Unlicense OR MIT)
-URL:            https://github.com/lutvzn/adamite-toolkit
+URL:            https://github.com/AdamiteLinux/adamite-toolkit
 Source0:        %{url}/archive/v%{version}/%{name}-%{version}.tar.gz
 # The Rust libraries named in Cargo.lock, so the build needs no network and the source RPM is complete.
 # README.md says how to make it.

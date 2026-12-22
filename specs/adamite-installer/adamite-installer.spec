@@ -1,12 +1,12 @@
 Name:           adamite-installer
-Version:        0.6.0
+Version:        0.6.1
 Release:        1%{?dist}
 Summary:        Touch- and controller-friendly installer for Adamite
 
 # The installer: AGPL-3.0-only
 # The Rust libraries built into it: the rest, also listed in LICENSE.dependencies
 License:        AGPL-3.0-only AND MIT AND (Apache-2.0 OR MIT) AND (Unlicense OR MIT)
-URL:            https://github.com/lutvzn/adamite-installer
+URL:            https://github.com/AdamiteLinux/adamite-installer
 Source0:        %{url}/archive/v%{version}/%{name}-%{version}.tar.gz
 # The Rust libraries named in Cargo.lock, so the build needs no network and the source RPM is complete.
 # README.md says how to make it.
@@ -45,7 +45,7 @@ installs Adamite with bootc. It runs as root, on the ISO's live system.
 cat >> .cargo/config.toml <<'CONFIG'
 
 [source.adamite-keyboard]
-git = "https://github.com/lutvzn/adamite-keyboard"
+git = "https://github.com/AdamiteLinux/adamite-keyboard"
 tag = "v0.1.0"
 replace-with = "vendored-sources"
 

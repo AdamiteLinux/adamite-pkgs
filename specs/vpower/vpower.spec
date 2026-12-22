@@ -11,7 +11,7 @@ URL:            https://github.com/evlaV/vpower
 Source0:        %{url}/archive/%{version}/%{name}-%{version}.tar.gz
 # The Rust libraries named in Cargo.lock, so the build needs no network: `cargo vendor --locked vendor`
 # in the source, packed as vendor/. It is attached to the adamite-pkgs release of the same name.
-Source1:        https://github.com/lutvzn/adamite-pkgs/releases/download/%{name}-%{version}/%{name}-%{version}-vendor.tar.gz
+Source1:        https://github.com/AdamiteLinux/adamite-pkgs/releases/download/%{name}-%{version}/%{name}-%{version}-vendor.tar.gz
 
 BuildRequires:  cargo-rpm-macros
 BuildRequires:  lm_sensors-devel

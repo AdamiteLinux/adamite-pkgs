@@ -8,7 +8,7 @@ Summary:        Touch-friendly login window for greetd
 # data/desktops, the logos: LGPL-3.0-or-later, BSD-3-Clause, CC-BY-SA-4.0 and MIT
 # The Rust libraries built into it: the rest, also listed in LICENSE.dependencies
 License:        AGPL-3.0-only AND LGPL-2.1-or-later AND LGPL-3.0-or-later AND BSD-3-Clause AND CC-BY-SA-4.0 AND MIT AND (Apache-2.0 OR MIT) AND (Unlicense OR MIT)
-URL:            https://github.com/lutvzn/adamite-greeter
+URL:            https://github.com/AdamiteLinux/adamite-greeter
 Source0:        %{url}/archive/v%{version}/%{name}-%{version}.tar.gz
 # The Rust libraries named in Cargo.lock, so the build needs no network and the source RPM is complete.
 # README.md says how to make it.
