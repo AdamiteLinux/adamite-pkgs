@@ -14,7 +14,7 @@ BuildRequires:  pkgconfig(cairo)
 BuildRequires:  pkgconfig(egl)
 BuildRequires:  pkgconfig(gbm)
 BuildRequires:  pkgconfig(glesv2)
-BuildRequires:  pkgconfig(hyprgraphics) >= 0.3.0
+BuildRequires:  pkgconfig(hyprgraphics) >= 0.8.0
 BuildRequires:  pkgconfig(hyprlang) >= 0.6.0
 BuildRequires:  pkgconfig(hyprutils) >= 0.14.2
 BuildRequires:  pkgconfig(hyprwayland-scanner) >= 0.4.6
