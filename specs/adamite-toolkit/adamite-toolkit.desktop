@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Adamite Toolkit
+Comment=Install apps and set up Adamite features
+Icon=preferences-system
+Exec=adamite-gui
+Categories=Settings;
