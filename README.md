@@ -31,7 +31,15 @@ on other people's COPRs.
 | `hyprlauncher` | 0.1.7 | App launcher and picker |
 | `hyprland-qt-support` | 0.1.0 | QML style for Hyprland's Qt apps |
 | `hyprqt6engine` | 0.1.0 | Qt 6 platform theme, replaces qt6ct. Tied to the exact Qt version it was built with |
+| `adamite-greeter` | 0.2.0 | Touch-friendly login window for greetd. Its Rust libraries come in a second source, so it builds offline |
+| `adamite-installer` | 0.6.1 | Rune-based installer for Adamite that works with touch or a controller alone, for the ISO's live system. Its Rust libraries come in a second source, so it builds offline |
+| `adamite-keyboard` | 0.1.0 | On-screen keyboard for touch and game controllers, for niri, Hyprland, Sway and labwc. Its Rust libraries come in a second source, so it builds offline |
+| `adamite-toolkit` | 0.3.0 | The `adamite` command: checks and sets up Adamite features (installs Bazaar from Flathub, sets up Hyprland plugins built in a Fedora Space). Written in Blood: built with upstream's prebuilt Blood compiler and `wgpu-native`, as Fedora has neither |
+| `adamite-toolkit-gui` | 0.3.0 | `adamite-gui`, a settings window over `adamite` |
 | `ffmpeg-full` | 9.1 | `ffmpeg` and `ffprobe` with x264 and x265 (8/10/12-bit) linked in, plus VA-API, NVENC/NVDEC and Vulkan. Its libraries live in a private `/usr/lib64/ffmpeg-full` that only these two programs load, so they don't clash with Fedora's `libav*-free`. Conflicts with `ffmpeg-free` |
+| `steamos-manager` | 26.4.1 | Valve's SteamOS Manager, from its GitHub mirror: TDP, GPU clocks and performance profiles in Steam's quick menu. Device profiles include the ROG Ally and Legion Go. The daemon is in `/usr/libexec`, so SELinux runs it unconfined like other services. Its Rust libraries come in a second source, attached to this repo's release of the same name |
+| `vpower` | 1.6.5 | Valve's battery figures for Steam's interface, from its GitHub mirror. Its Rust libraries come in a second source, attached to this repo's release of the same name |
+| `hhd` | 4.1.12 | Handheld Daemon: makes a handheld's built-in controls one controller Steam knows, and can manage TDP and fans. Upstream's spec |
 | `hyprland-protocols-devel` | 0.8.0 | Build-only |
 | `hyprwayland-scanner-devel` | 0.4.6 | Build-only. Fedora's 0.4.2 generates code GCC 16 rejects |
 
@@ -43,7 +51,9 @@ Built for the Fedora release Anatase uses (currently 45), x86_64.
   `build.sh` refuses to build a source without one, so a version only changes
   through a reviewed commit.
 - **Build**: a clean `fedora:45` container on GitHub Actions, with actions
-  pinned to commit SHAs. Build dependencies come only from Fedora.
+  pinned to commit SHAs. Build dependencies come only from Fedora and from this
+  repo's own signed packages. Only the publish job, which builds nothing, gets
+  the signing key.
 - **Source RPMs**: every package's source RPM, built from those checked
   sources, is published and signed next to the binaries, under
   `fedora/<release>/source/`. `ffmpeg-full` is GPL, so its sources must be
@@ -87,21 +97,39 @@ sudo curl -o /etc/yum.repos.d/lutvzn-packages.repo https://pkgs.adamite.org/lutv
 1. Add or edit `specs/<name>/<name>.spec`.
 2. Put the SHA-256 of every source in `specs/<name>/sources`
    (`sha256sum <file> > sources`).
-3. Add the name to `PACKAGES` in `build.sh`, after anything it builds against.
-4. Open a PR against `master`. Merging it triggers the signed Pages deployment.
+3. Open a PR against `master`. Merging it triggers the signed Pages deployment.
 
-Packages whose exact name-version-release is already published aren't rebuilt:
-`build.sh` downloads them from the repo instead, after checking they're signed
-with this repo's key. So:
+`plan.py` reads the published repo's signed index and builds only the packages
+whose exact name-version-release isn't there yet. The rest are published again
+as they are. It finds the build order from the specs' `BuildRequires` and
+`Requires`, and packages that don't need each other build in separate jobs. If a
+job fails, use **Re-run failed jobs**, which keeps what the others built. So:
 
-- When you change a spec without changing `Version`, bump `Release`, or the
-  change won't be built.
+- When you change a spec or its `sources` without changing `Version`, bump
+  `Release`. The plan fails if you forget.
 - When a library's soname changes, also bump `Release` on everything that
   builds against it, so they get rebuilt against the new one. This includes
   Fedora's libraries: if Fedora moves, say, libvpx or SVT-AV1 to a new soname,
   installing `ffmpeg-full` fails until its `Release` is bumped.
 - `hyprqt6engine` uses Qt's private API and requires the exact Qt version it
   was built with. Bump its `Release` whenever Fedora updates Qt.
+
+For a new `adamite-greeter`, `adamite-installer` or `adamite-keyboard` version, change its version in `Cargo.toml` and tag it `v<version>`. Make the
+second source from that commit, and attach it to the GitHub release:
+
+```bash
+cargo vendor --locked vendor
+tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX -c vendor |
+    gzip -n9 > <package>-<version>-vendor.tar.gz
+```
+
+For a new `adamite-toolkit` version, change its version in `package.blood` and tag it `v<version>`; it has no vendor
+tarball. To move to a newer Blood, change `blood_version` in the spec and the tag in the toolkit's
+`tools/build-gui.sh` together.
+
+The greeter and the installer use `adamite-keyboard` as a library, named by its tag in their `Cargo.toml`. When that
+tag changes, change it in `%prep` of their specs too, or the build looks for it on the network and fails.
+The installer also uses Rune from a Git revision named in its `Cargo.toml`; keep that revision in `%prep` too.
 
 The **Check upstream releases** workflow runs daily and can also run on demand.
 It proposes stable updates in separate PRs for FFmpeg and the Hyprland stack.
@@ -116,11 +144,12 @@ approve or merge them. On each bot PR, choose **Approve workflows to run** to
 start the unsigned build. Review the upstream release and source changes before
 merging; a downloaded checksum pins the proposed bytes, not their provenance.
 
-To build locally without publishing:
+To build locally without publishing, either everything that isn't published yet
+or only the packages you name:
 
 ```bash
-podman run --rm -v "$PWD:/src:Z" -w /src registry.fedoraproject.org/fedora:45 ./build.sh
+podman run --rm -v "$PWD:/src:Z" -w /src registry.fedoraproject.org/fedora:45 ./build.sh [package...]
 ```
 
-When Anatase moves to a new Fedora release, change the container in
-`.github/workflows/build.yml` and run the workflow again.
+When Anatase moves to a new Fedora release, change the containers and
+`REPO_URL` in `.github/workflows/build.yml` and run the workflow again.

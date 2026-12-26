@@ -1,83 +1,50 @@
 #!/usr/bin/bash
-# Build every package in specs/, in dependency order.
+# Build the named packages, in the order given, or everything that isn't published yet:
+#   ./build.sh [package...]
 #
-# A package whose exact name-version-release is already published is downloaded
-# from the repo instead, after checking it is signed with this repo's key, so only
-# new or bumped specs get built. Bump Release when changing a spec without changing
-# Version, or the change won't be built.
+# plan.py works out what isn't published and the order. Bump Release when changing a spec
+# without changing Version, or the change won't be built.
 #
-# New builds land in out/built/ (unsigned), downloaded ones in out/published/.
-# Every package also gets a source RPM in out/srpms/ (unsigned), built from the
-# checked sources, so the sources of everything published are published too.
+# RPMs land in out/built/ and source RPMs, built from the checked sources, in out/srpms/. Both are
+# unsigned. Packages here that are needed for a build but not built now come from the published
+# repo, whose signatures dnf checks.
 # Run it inside a clean Fedora container matching the target release, e.g.:
 #   podman run --rm -v "$PWD:/src:Z" -w /src registry.fedoraproject.org/fedora:45 ./build.sh
 set -euo pipefail
 shopt -s nullglob
 
-# Each package can only BuildRequire packages listed before it.
-PACKAGES=(
-    hyprutils
-    hyprlang
-    hyprwire
-    hyprland-protocols
-    hyprwayland-scanner
-    aquamarine
-    hyprcursor
-    hyprgraphics
-    hyprtoolkit
-    hyprland
-    xdg-desktop-portal-hyprland
-    hyprland-guiutils
-    hypridle
-    hyprlock
-    hyprpaper
-    hyprpicker
-    hyprsunset
-    hyprpolkitagent
-    hyprpwcenter
-    hyprshutdown
-    hyprsysteminfo
-    hyprlauncher
-    hyprland-qt-support
-    hyprqt6engine
-    ffmpeg-full
-)
-
 root=$PWD
 built=$root/out/built
-published=$root/out/published
 srpms=$root/out/srpms
-mkdir -p "$built" "$published" "$srpms"
+mkdir -p "$built" "$srpms"
 
 . /etc/os-release
-repo_url=${REPO_URL:-https://pkgs.adamite.org/fedora/$VERSION_ID/$(uname -m)}
+export REPO_URL=${REPO_URL:-https://pkgs.adamite.org/fedora/$VERSION_ID}
 
 dnf -y install --setopt=install_weak_deps=False \
-    rpm-build rpmdevtools 'dnf5-command(builddep)'
+    python3 rpm-build rpmdevtools 'dnf5-command(builddep)'
 
-# An rpm database holding only this repo's key, to check downloaded packages.
-keyring=$root/out/keyring
-mkdir -p "$keyring"
-rpmdb --root "$keyring" --initdb
-rpmkeys --root "$keyring" --import "$root/RPM-GPG-KEY-lutvzn-packages"
+if (( $# )); then
+    packages=("$@")
+else
+    list=$(python3 plan.py --packages)
+    mapfile -t packages < <(printf '%s' "$list")
+fi
 
-# Download every RPM the spec would build from the published repo. Fails if any
-# of them is missing or isn't signed with this repo's key.
-fetch_published() {
-    local spec=$1 tmp rpm
-    tmp=$(mktemp -d)
-    for rpm in $(rpmspec -q --builtrpms --qf '%{name}-%{version}-%{release}.%{arch}.rpm\n' "$spec"); do
-        if ! curl -fsSL -o "$tmp/$rpm" "$repo_url/$rpm" ||
-           ! rpmkeys --root "$keyring" --checksig "$tmp/$rpm" | grep ': digests signatures OK$' >/dev/null; then
-            rm -rf "$tmp"
-            return 1
-        fi
-    done
-    mv "$tmp"/*.rpm "$published/"
-    rm -rf "$tmp"
-}
+# Prefer our packages over Fedora's, even older ones. The repo is only missing (404) before the first
+# publish for a new Fedora release, when everything is built here. dnf stops on any other error.
+status=$(curl -sSL -o /dev/null -w '%{http_code}' --retry 3 "$REPO_URL/$(uname -m)/repodata/repomd.xml")
+[[ $status == 404 ]] || cat > /etc/yum.repos.d/published.repo <<REPO
+[published]
+name=Published packages
+baseurl=$REPO_URL/\$basearch/
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=file://$root/RPM-GPG-KEY-lutvzn-packages
+priority=1
+REPO
 
-for pkg in "${PACKAGES[@]}"; do
+for pkg in "${packages[@]}"; do
     dir=$root/specs/$pkg
     spec=$dir/$pkg.spec
     echo "::group::$pkg"
@@ -94,22 +61,18 @@ for pkg in "${PACKAGES[@]}"; do
         --define "_topdir $root/rpmbuild" \
         --define "_srcrpmdir $srpms"
 
-    if fetch_published "$spec"; then
-        echo "$pkg is already published, not rebuilding it"
-    else
-        dnf -y builddep --setopt=install_weak_deps=False "$spec"
-        rpmbuild -bb "$spec" \
-            --define "_sourcedir $dir" \
-            --define "_topdir $root/rpmbuild" \
-            --define "_rpmdir $built" \
-            --define '_build_name_fmt %%{NAME}-%%{VERSION}-%%{RELEASE}.%%{ARCH}.rpm'
-
-        # Debug info is not published, so don't keep it.
-        rm -f "$built"/*-debuginfo-*.rpm "$built"/*-debugsource-*.rpm
-    fi
+    dnf -y builddep --setopt=install_weak_deps=False "$spec"
+    # Debug info is not published, so don't spend time making it.
+    rpmbuild -bb "$spec" \
+        --define "_sourcedir $dir" \
+        --define "_topdir $root/rpmbuild" \
+        --define "_rpmdir $built" \
+        --define 'debug_package %{nil}' \
+        --define "__brp_strip $root/strip.sh" \
+        --define '_build_name_fmt %%{NAME}-%%{VERSION}-%%{RELEASE}.%%{ARCH}.rpm'
 
     # Install everything so far so the next packages can build against it.
-    dnf -y install --setopt=install_weak_deps=False "$built"/*.rpm "$published"/*.rpm
+    dnf -y install --setopt=install_weak_deps=False "$built"/*.rpm
 
     echo "::endgroup::"
 done
