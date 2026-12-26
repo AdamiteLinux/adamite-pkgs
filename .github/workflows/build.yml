@@ -6,6 +6,8 @@ on:
     paths:
       - 'specs/**'
       - 'build.sh'
+      - 'plan.py'
+      - 'strip.sh'
       - 'lutvzn-packages.repo'
       - 'RPM-GPG-KEY-lutvzn-packages'
       - '.github/workflows/build.yml'
@@ -13,6 +15,8 @@ on:
     paths:
       - 'specs/**'
       - 'build.sh'
+      - 'plan.py'
+      - 'strip.sh'
       - 'lutvzn-packages.repo'
       - '.github/workflows/build.yml'
   workflow_dispatch:
@@ -22,48 +26,111 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Let a build for master finish: cancelling it would lose everything it built.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   # Public fingerprint of the key in RPM-GPG-KEY-lutvzn-packages.
   SIGNING_KEY: A7CC08936B30B427873E2B2D15DF8D57EA7D3A64
+  REPO_URL: https://pkgs.adamite.org/fedora/45
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
-  build:
+  # What isn't published yet, in groups that don't need each other.
+  plan:
     runs-on: ubuntu-latest
-    # Match the Fedora release Anatase is built on.
+    # Match the Fedora release Anatase is built on, here, below and in REPO_URL.
+    container: registry.fedoraproject.org/fedora:45
+    outputs:
+      groups: ${{ steps.plan.outputs.groups }}
+      reuse: ${{ steps.plan.outputs.reuse }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - run: dnf -y install --setopt=install_weak_deps=False python3 rpm-build
+
+      - run: python3 -m unittest test_plan test_update_packages
+
+      - name: Plan the build
+        id: plan
+        run: python3 plan.py | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.groups != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.plan.outputs.groups) }}
+    name: build (${{ matrix.group.name }})
+    runs-on: ubuntu-latest
     container: registry.fedoraproject.org/fedora:45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Build packages
-        run: ./build.sh
+        env:
+          PACKAGES: ${{ matrix.group.packages }}
+        run: xargs ./build.sh <<< "$PACKAGES"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rpms-${{ matrix.group.name }}
+          path: |
+            out/built
+            out/srpms
+          if-no-files-found: error
+          # Already compressed.
+          compression-level: 0
+
+  # Runs with nothing to build too, to publish changes to the key or the .repo file.
+  publish:
+    needs: [plan, build]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.build.result)
+      && github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    container: registry.fedoraproject.org/fedora:45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.build.result == 'success'
+        with:
+          pattern: rpms-*
+          path: out
+          merge-multiple: true
 
       # Sign the newly built RPMs, the source RPMs and the repo metadata, so dnf
       # can check them (gpgcheck and repo_gpgcheck). The private key only exists in
-      # this secret. Packages build.sh downloaded from the published repo are
-      # already signed.
+      # this secret. Everything that didn't need building is downloaded from the
+      # published repo, already signed.
       - name: Sign and create repository
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
         env:
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          REUSE: ${{ needs.plan.outputs.reuse }}
         run: |
-          dnf -y install --setopt=install_weak_deps=False rpm-sign createrepo_c gnupg2 tar
+          dnf -y install --setopt=install_weak_deps=False rpm-sign createrepo_c gnupg2 python3 tar
           export GNUPGHOME=$(mktemp -d)
           gpg --batch --import <<< "$GPG_PRIVATE_KEY"
 
-          . /etc/os-release
-          repo=site/fedora/$VERSION_ID/$(uname -m)
-          source=site/fedora/$VERSION_ID/source
+          release=site/fedora/${REPO_URL##*/}
+          repo=$release/$(uname -m)
+          source=$release/source
           mkdir -p "$repo" "$source"
           shopt -s nullglob
           new=(out/built/*.rpm out/srpms/*.rpm)
           if (( ${#new[@]} )); then
             rpmsign --define "_openpgp_sign_id $SIGNING_KEY" --define "_gpg_name $SIGNING_KEY" \
               --addsign "${new[@]}"
+            mv out/built/*.rpm "$repo/"
+            mv out/srpms/*.rpm "$source/"
           fi
-          mv out/built/*.rpm out/published/*.rpm "$repo/"
-          mv out/srpms/*.rpm "$source/"
+          python3 -c 'import json, os; print(*json.loads(os.environ["REUSE"]), sep="\n")' |
+            xargs -r -P 8 -I{} curl -fsSL --retry 3 -o "$release/{}" "$REPO_URL/{}"
 
           # Check every package is signed, against the public key in this repo.
           mkdir verify
@@ -78,17 +145,19 @@ jobs:
             createrepo_c "$dir"
             gpg --batch --yes --local-user "$SIGNING_KEY" --detach-sign --armor "$dir/repodata/repomd.xml"
           done
+          # Lets the next plan notice a spec that changed without a new Release.
+          python3 plan.py --digests > "$release/specs.sha256"
           cp RPM-GPG-KEY-lutvzn-packages lutvzn-packages.repo site/
           rm -rf "$GNUPGHOME" verify
 
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
         with:
           path: site
 
   deploy:
-    needs: build
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    needs: publish
+    # The default condition skips this job whenever build was skipped.
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       pages: write

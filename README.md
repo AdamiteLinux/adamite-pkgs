@@ -51,7 +51,9 @@ Built for the Fedora release Anatase uses (currently 45), x86_64.
   `build.sh` refuses to build a source without one, so a version only changes
   through a reviewed commit.
 - **Build**: a clean `fedora:45` container on GitHub Actions, with actions
-  pinned to commit SHAs. Build dependencies come only from Fedora.
+  pinned to commit SHAs. Build dependencies come only from Fedora and from this
+  repo's own signed packages. Only the publish job, which builds nothing, gets
+  the signing key.
 - **Source RPMs**: every package's source RPM, built from those checked
   sources, is published and signed next to the binaries, under
   `fedora/<release>/source/`. `ffmpeg-full` is GPL, so its sources must be
@@ -95,15 +97,16 @@ sudo curl -o /etc/yum.repos.d/lutvzn-packages.repo https://pkgs.adamite.org/lutv
 1. Add or edit `specs/<name>/<name>.spec`.
 2. Put the SHA-256 of every source in `specs/<name>/sources`
    (`sha256sum <file> > sources`).
-3. Add the name to `PACKAGES` in `build.sh`, after anything it builds against.
-4. Open a PR against `master`. Merging it triggers the signed Pages deployment.
+3. Open a PR against `master`. Merging it triggers the signed Pages deployment.
 
-Packages whose exact name-version-release is already published aren't rebuilt:
-`build.sh` downloads them from the repo instead, after checking they're signed
-with this repo's key. So:
+`plan.py` reads the published repo's signed index and builds only the packages
+whose exact name-version-release isn't there yet. The rest are published again
+as they are. It finds the build order from the specs' `BuildRequires` and
+`Requires`, and packages that don't need each other build in separate jobs. If a
+job fails, use **Re-run failed jobs**, which keeps what the others built. So:
 
-- When you change a spec without changing `Version`, bump `Release`, or the
-  change won't be built.
+- When you change a spec or its `sources` without changing `Version`, bump
+  `Release`. The plan fails if you forget.
 - When a library's soname changes, also bump `Release` on everything that
   builds against it, so they get rebuilt against the new one. This includes
   Fedora's libraries: if Fedora moves, say, libvpx or SVT-AV1 to a new soname,
@@ -141,11 +144,12 @@ approve or merge them. On each bot PR, choose **Approve workflows to run** to
 start the unsigned build. Review the upstream release and source changes before
 merging; a downloaded checksum pins the proposed bytes, not their provenance.
 
-To build locally without publishing:
+To build locally without publishing, either everything that isn't published yet
+or only the packages you name:
 
 ```bash
-podman run --rm -v "$PWD:/src:Z" -w /src registry.fedoraproject.org/fedora:45 ./build.sh
+podman run --rm -v "$PWD:/src:Z" -w /src registry.fedoraproject.org/fedora:45 ./build.sh [package...]
 ```
 
-When Anatase moves to a new Fedora release, change the container in
-`.github/workflows/build.yml` and run the workflow again.
+When Anatase moves to a new Fedora release, change the containers and
+`REPO_URL` in `.github/workflows/build.yml` and run the workflow again.
