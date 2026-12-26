@@ -5,7 +5,7 @@
 
 Name:           adamite-toolkit
 Version:        0.3.0
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        Command-line toolkit for Adamite
 
 # The toolkit: AGPL-3.0-only
@@ -22,10 +22,12 @@ Source2:        https://github.com/anomalyco/blood/archive/v%{blood_version}/blo
 Source3:        https://github.com/gfx-rs/wgpu-native/releases/download/v%{wgpu_version}/wgpu-linux-x86_64-release.zip#/wgpu-native-%{wgpu_version}-linux-x86_64.zip
 Source4:        https://raw.githubusercontent.com/gfx-rs/wgpu-native/v%{wgpu_version}/LICENSE.MIT#/wgpu-native-LICENSE.MIT
 Source5:        https://raw.githubusercontent.com/gfx-rs/wgpu-native/v%{wgpu_version}/LICENSE.APACHE#/wgpu-native-LICENSE.APACHE
+Source6:        adamite-toolkit.desktop
 
 ExclusiveArch:  x86_64
 
 BuildRequires:  clang >= 19
+BuildRequires:  desktop-file-utils
 BuildRequires:  gcc
 BuildRequires:  lld
 BuildRequires:  unzip
@@ -37,6 +39,9 @@ BuildRequires:  pkgconfig(wayland-client)
 BuildRequires:  pkgconfig(xcb)
 BuildRequires:  pkgconfig(xcb-randr)
 BuildRequires:  pkgconfig(xkbcommon)
+
+# Lists the GPUs, for choosing which one a game uses.
+Requires:       switcheroo-control
 
 %description
 The adamite command: checks and sets up Adamite features. It installs the
@@ -88,6 +93,7 @@ if grep -aq 'ui linux: built without' adamite-gui; then exit 1; fi
 
 %install
 install -Dpm755 -t %{buildroot}%{_bindir} adamite adamite-gui
+desktop-file-install --dir=%{buildroot}%{_datadir}/applications %{SOURCE6}
 
 %files
 %license LICENSE LICENSE.blood-lang THIRD-PARTY-NOTICES.md UNICODE-LICENSE.txt
@@ -97,3 +103,4 @@ install -Dpm755 -t %{buildroot}%{_bindir} adamite adamite-gui
 %files gui
 %license wgpu-native-LICENSE.MIT wgpu-native-LICENSE.APACHE
 %{_bindir}/adamite-gui
+%{_datadir}/applications/adamite-toolkit.desktop
