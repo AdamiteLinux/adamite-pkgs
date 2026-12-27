@@ -1,11 +1,11 @@
-%global blood_version 0.0.19
+%global blood_version 0.0.24
 %global wgpu_version 29.0.1.1
 # Blood binaries carry no debug info rpm can collect.
 %global debug_package %{nil}
 
 Name:           adamite-toolkit
-Version:        0.3.0
-Release:        2%{?dist}
+Version:        0.4.0
+Release:        1%{?dist}
 Summary:        Command-line toolkit for Adamite
 
 # The toolkit: AGPL-3.0-only
@@ -40,13 +40,16 @@ BuildRequires:  pkgconfig(xcb)
 BuildRequires:  pkgconfig(xcb-randr)
 BuildRequires:  pkgconfig(xkbcommon)
 
+# adamite nap turns the monitors off and on with it.
+Requires:       swayidle
 # Lists the GPUs, for choosing which one a game uses.
 Requires:       switcheroo-control
 
 %description
 The adamite command: checks and sets up Adamite features. It installs the
-Bazaar app store from Flathub, and sets up Hyprland plugins, which hyprpm builds
-in a Fedora Space so the host needs no compiler.
+Bazaar app store from Flathub, keeps coding agents running with the screen off,
+and sets up Hyprland plugins, which hyprpm builds in a Fedora Space so the host
+needs no compiler.
 
 %package gui
 Summary:        Settings window for the Adamite toolkit
