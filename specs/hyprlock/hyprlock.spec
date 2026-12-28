@@ -1,6 +1,6 @@
 Name:           hyprlock
 Version:        0.9.8
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        Hyprland's GPU-accelerated screen locker
 
 # hyprlock: BSD-3-Clause
