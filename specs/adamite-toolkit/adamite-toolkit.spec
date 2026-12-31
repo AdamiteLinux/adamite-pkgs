@@ -4,7 +4,7 @@
 %global debug_package %{nil}
 
 Name:           adamite-toolkit
-Version:        0.4.0
+Version:        0.5.0
 Release:        1%{?dist}
 Summary:        Command-line toolkit for Adamite
 
