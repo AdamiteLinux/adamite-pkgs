@@ -1,11 +1,11 @@
-%global blood_version 0.0.24
+%global blood_version 0.0.29
 %global wgpu_version 29.0.1.1
 # Blood binaries carry no debug info rpm can collect.
 %global debug_package %{nil}
 
 Name:           adamite-toolkit
 Version:        0.5.0
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        Command-line toolkit for Adamite
 
 # The toolkit: AGPL-3.0-only
