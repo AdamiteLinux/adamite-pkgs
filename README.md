@@ -39,6 +39,7 @@ on other people's COPRs.
 | `ffmpeg-full` | 9.1 | `ffmpeg` and `ffprobe` with x264 and x265 (8/10/12-bit) linked in, plus VA-API, NVENC/NVDEC and Vulkan. Its libraries live in a private `/usr/lib64/ffmpeg-full` that only these two programs load, so they don't clash with Fedora's `libav*-free`. Conflicts with `ffmpeg-free` |
 | `steamos-manager` | 26.4.1 | Valve's SteamOS Manager, from its GitHub mirror: TDP, GPU clocks and performance profiles in Steam's quick menu. Device profiles include the ROG Ally and Legion Go. The daemon is in `/usr/libexec`, so SELinux runs it unconfined like other services. Its Rust libraries come in a second source, attached to this repo's release of the same name |
 | `vpower` | 1.6.5 | Valve's battery figures for Steam's interface, from its GitHub mirror. Its Rust libraries come in a second source, attached to this repo's release of the same name |
+| `oplusplus` | 0.7.1 | O++, the Lua 5.5 interpreter with a JIT compiler that Adamite runs its Lua configuration with. Upstream's prebuilt release archive, checked by SHA-256, so Blood isn't needed here. `oplusplus-devel` has the C headers and `libopp.so` |
 | `hhd` | 4.1.12 | Handheld Daemon: makes a handheld's built-in controls one controller Steam knows, and can manage TDP and fans. Upstream's spec |
 | `hyprland-protocols-devel` | 0.8.0 | Build-only |
 | `hyprwayland-scanner-devel` | 0.4.6 | Build-only. Fedora's 0.4.2 generates code GCC 16 rejects |
