@@ -12,7 +12,7 @@ Summary:        Command-line toolkit for Adamite
 # Blood's standard library and ui, built into it: MIT (THIRD-PARTY-NOTICES.md covers what they include)
 # wgpu-native, built into adamite-gui: MIT OR Apache-2.0
 License:        AGPL-3.0-only AND MIT AND (MIT OR Apache-2.0)
-URL:            https://github.com/AdamiteLinux/adamite-toolkit
+URL:            https://github.com/AdamiteLinux/adamite-tools
 Source0:        %{url}/archive/v%{version}/%{name}-%{version}.tar.gz
 # Fedora has no Blood compiler, so this is upstream's build of it.
 Source1:        https://github.com/anomalyco/blood/releases/download/v%{blood_version}/blood-%{blood_version}-linux-x86_64.tar.gz
@@ -65,7 +65,7 @@ adamite-gui, a settings window over the adamite command: installs apps and sets
 up Hyprland plugins.
 
 %prep
-%autosetup -p1
+%autosetup -p1 -n adamite-tools-%{version}
 # Blood reads every .blood file under the project, so everything else stays beside it, not in it.
 mkdir ../blood-bin ../wgpu ../blood
 tar -xzf %{SOURCE1} -C ../blood-bin
