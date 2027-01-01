@@ -33,12 +33,13 @@ on other people's COPRs.
 | `hyprqt6engine` | 0.1.0 | Qt 6 platform theme, replaces qt6ct. Tied to the exact Qt version it was built with |
 | `adamite-greeter` | 0.3.0 | Touch-friendly login window for greetd, and the same window as a lock screen (`adamite-lock`). Its Rust libraries come in a second source, so it builds offline |
 | `adamite-installer` | 0.6.1 | Rune-based installer for Adamite that works with touch or a controller alone, for the ISO's live system. Its Rust libraries come in a second source, so it builds offline |
-| `adamite-keyboard` | 0.1.0 | On-screen keyboard for touch and game controllers, for niri, Hyprland, Sway and labwc. Its Rust libraries come in a second source, so it builds offline |
+| `adamite-keyboard` | 0.2.0 | On-screen keyboard for touch and game controllers, for niri, Hyprland, Sway and labwc. Written in Blood, in the `adamite-tools` repo, and built like `adamite-toolkit` |
 | `adamite-toolkit` | 0.5.0 | The `adamite` command: checks and sets up Adamite features (installs Bazaar from Flathub, sets up Hyprland plugins built in a Fedora Space). Written in Blood: built with upstream's prebuilt Blood compiler and `wgpu-native`, as Fedora has neither |
 | `adamite-toolkit-gui` | 0.5.0 | `adamite-gui`, a settings window over `adamite`: apps, games, password and fingerprints, and Hyprland plugins |
 | `ffmpeg-full` | 9.1 | `ffmpeg` and `ffprobe` with x264 and x265 (8/10/12-bit) linked in, plus VA-API, NVENC/NVDEC and Vulkan. Its libraries live in a private `/usr/lib64/ffmpeg-full` that only these two programs load, so they don't clash with Fedora's `libav*-free`. Conflicts with `ffmpeg-free` |
 | `steamos-manager` | 26.4.1 | Valve's SteamOS Manager, from its GitHub mirror: TDP, GPU clocks and performance profiles in Steam's quick menu. Device profiles include the ROG Ally and Legion Go. The daemon is in `/usr/libexec`, so SELinux runs it unconfined like other services. Its Rust libraries come in a second source, attached to this repo's release of the same name |
 | `vpower` | 1.6.5 | Valve's battery figures for Steam's interface, from its GitHub mirror. Its Rust libraries come in a second source, attached to this repo's release of the same name |
+| `oplusplus` | 0.7.1 | O++, the Lua 5.5 interpreter with a JIT compiler that Adamite runs its Lua configuration with. Upstream's prebuilt release archive, checked by SHA-256, so Blood isn't needed here. `oplusplus-devel` has the C headers and `libopp.so` |
 | `hhd` | 4.1.12 | Handheld Daemon: makes a handheld's built-in controls one controller Steam knows, and can manage TDP and fans. Upstream's spec |
 | `hyprland-protocols-devel` | 0.8.0 | Build-only |
 | `hyprwayland-scanner-devel` | 0.4.6 | Build-only. Fedora's 0.4.2 generates code GCC 16 rejects |
@@ -114,7 +115,7 @@ job fails, use **Re-run failed jobs**, which keeps what the others built. So:
 - `hyprqt6engine` uses Qt's private API and requires the exact Qt version it
   was built with. Bump its `Release` whenever Fedora updates Qt.
 
-For a new `adamite-greeter`, `adamite-installer` or `adamite-keyboard` version, change its version in `Cargo.toml` and tag it `v<version>`. Make the
+For a new `adamite-greeter` or `adamite-installer` version, change its version in `Cargo.toml` and tag it `v<version>`. Make the
 second source from that commit, and attach it to the GitHub release:
 
 ```bash
@@ -127,7 +128,10 @@ For a new `adamite-toolkit` version, change its version in `package.blood` and t
 tarball. To move to a newer Blood, change `blood_version` in the spec and the tag in the toolkit's
 `tools/build-gui.sh` together.
 
-The greeter and the installer use `adamite-keyboard` as a library, named by its tag in their `Cargo.toml`. When that
+For a new `adamite-keyboard` version, change its version in `keyboard/blood/package.blood` in `adamite-tools` and tag it
+`keyboard-v<version>`. Its Blood version is also in `keyboard/blood/tools/build.sh`.
+
+The greeter and the installer use the older Rust keyboard from the `adamite-keyboard` repo as a library, named by its tag in their `Cargo.toml`. When that
 tag changes, change it in `%prep` of their specs too, or the build looks for it on the network and fails.
 The installer also uses Rune from a Git revision named in its `Cargo.toml`; keep that revision in `%prep` too.
 
