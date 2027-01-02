@@ -35,7 +35,7 @@ on other people's COPRs.
 | `adamite-installer` | 0.6.1 | Rune-based installer for Adamite that works with touch or a controller alone, for the ISO's live system. Its Rust libraries come in a second source, so it builds offline |
 | `adamite-keyboard` | 0.2.0 | On-screen keyboard for touch and game controllers, for niri, Hyprland, Sway and labwc. Written in Blood, in the `adamite-tools` repo, and built like `adamite-toolkit` |
 | `adamite-gamepad` | 0.1.0 | Drives niri and Hyprland with a game controller, as a user service in Adamite's image. Written in Blood, in the `adamite-tools` repo |
-| `adamite-unlock` | 0.1.0 | Asks for the disk password at startup with touch, a game controller or a keyboard, from the initramfs. Written in Blood, in the `adamite-tools` repo |
+| `adamite-unlock` | 0.1.1 | Asks for the disk password at startup with touch, a mouse, a game controller or a keyboard, from the initramfs. Written in Blood, in the `adamite-tools` repo |
 | `adamite-toolkit` | 0.5.0 | The `adamite` command: checks and sets up Adamite features (installs Bazaar from Flathub, sets up Hyprland plugins built in a Fedora Space). Written in Blood: built with upstream's prebuilt Blood compiler and `wgpu-native`, as Fedora has neither |
 | `adamite-toolkit-gui` | 0.5.0 | `adamite-gui`, a settings window over `adamite`: apps, games, password and fingerprints, and Hyprland plugins |
 | `ffmpeg-full` | 9.1 | `ffmpeg` and `ffprobe` with x264 and x265 (8/10/12-bit) linked in, plus VA-API, NVENC/NVDEC and Vulkan. Its libraries live in a private `/usr/lib64/ffmpeg-full` that only these two programs load, so they don't clash with Fedora's `libav*-free`. Conflicts with `ffmpeg-free` |

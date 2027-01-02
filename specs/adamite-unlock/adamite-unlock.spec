@@ -3,9 +3,9 @@
 %global debug_package %{nil}
 
 Name:           adamite-unlock
-Version:        0.1.0
+Version:        0.1.1
 Release:        1%{?dist}
-Summary:        Unlocks the disk at startup with touch or a game controller
+Summary:        Unlocks the disk at startup with touch, a mouse or a game controller
 
 # The program: AGPL-3.0-only
 # Blood's standard library, built into it: MIT (THIRD-PARTY-NOTICES.md covers what it includes)
@@ -33,7 +33,7 @@ Requires:       dracut
 
 %description
 Asks for disk passwords at startup with a touch keyboard, drawn straight to the
-screen, which also takes a game controller or a keyboard. It answers systemd's
+screen, which also takes a mouse, a game controller or a keyboard. It answers systemd's
 password requests. It's only in an initramfs whose dracut configuration adds the
 adamite-unlock module.
 
