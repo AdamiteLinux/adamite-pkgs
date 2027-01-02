@@ -3,7 +3,7 @@
 %global debug_package %{nil}
 
 Name:           adamite-unlock
-Version:        0.1.1
+Version:        0.1.2
 Release:        1%{?dist}
 Summary:        Unlocks the disk at startup with touch, a mouse or a game controller
 
